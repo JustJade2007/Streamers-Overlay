@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.2] - 2026-12-10
+### Added
+- Simultaneous multi-stream YouTube discovery and live chat polling (checks both `/streams` and `/live`, tracking up to 4 concurrent live streams on a channel such as Landscape + Portrait dual streams and discovering newly started streams automatically).
+- Automatic **Portrait Stream** phone icon indicator rendered next to usernames on chat messages and alerts originating from any YouTube stream whose title contains `"Portrait"` (case-insensitive), customizable in **Icons & Badges**.
+
 ## [0.1.1] - 2026-12-10
 ### Fixed
 - Eliminated the native white Windows title bar on transparent, frameless Chat and Alerts overlay windows by upgrading Electron to `^38.8.6`, disabling `thickFrame`, `roundedCorners`, `minimizable`, and `maximizable`, forcing `#00000000` transparent background, removing window menus, and removing runtime `setFocusable()` toggles.

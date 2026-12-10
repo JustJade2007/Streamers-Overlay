@@ -2,8 +2,8 @@
 setlocal
 cd /d "%~dp0"
 
-if exist "dist\StreamChatOverlay-0.1.1.exe" (
-  start "" "dist\StreamChatOverlay-0.1.1.exe"
+if exist "dist\StreamChatOverlay-0.1.2.exe" (
+  start "" "dist\StreamChatOverlay-0.1.2.exe"
   exit /b 0
 )
 

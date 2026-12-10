@@ -23,7 +23,7 @@
       id: 'youtube',
       name: 'YouTube',
       placeholder: '@handle, channel ID, or live URL',
-      note: 'Keyless live chat polling while stream is live. Supports Super Chats, Super Stickers, and Memberships.'
+      note: 'Keyless live chat polling across multiple concurrent streams (e.g., Landscape + Portrait dual streams). Adds a phone icon on streams titled "Portrait".'
     },
     {
       id: 'tiktok',

@@ -121,6 +121,14 @@
     }
     header.appendChild(userEl);
 
+    if (msg.isPortrait) {
+      const phoneIcon = window.IconRenderer.createIconElement('portrait', settings, c.iconSize);
+      if (phoneIcon) {
+        phoneIcon.classList.add('chat-portrait-icon');
+        header.appendChild(phoneIcon);
+      }
+    }
+
     if (!msg.isAction) {
       const sep = document.createElement('span');
       sep.className = 'chat-sep';

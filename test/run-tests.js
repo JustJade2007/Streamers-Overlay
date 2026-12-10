@@ -1,11 +1,15 @@
 'use strict';
 
 const assert = require('assert');
-const { DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
 const { DonatorTracker } = require('../src/core/donatorTracker');
 const { parseIrcLine, handleIrcMessage } = require('../src/connectors/twitch');
 const { parseKickPusherFrame } = require('../src/connectors/kick');
-const { parseYouTubeActions } = require('../src/connectors/youtube');
+const {
+  parseYouTubeActions,
+  extractLiveStreamsFromHtml,
+  isPortraitTitle
+} = require('../src/connectors/youtube');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
 
 let passed = 0;
@@ -186,6 +190,116 @@ test('YouTube Innertube parser handles text, Super Chat, Super Sticker, Membersh
   assert.deepStrictEqual(chats[0].badges, ['mod']);
   assert.strictEqual(alerts.length, 4);
   assert.deepStrictEqual(alerts.map((a) => a.type), ['donation', 'donation', 'sub', 'gift_sub']);
+});
+
+test('Portrait phone icon exists in defaults and is enabled', () => {
+  assert.ok(DEFAULT_ICONS.portrait);
+  assert.ok(DEFAULT_ICONS.portrait.svg.includes('<svg'));
+  assert.strictEqual(DEFAULT_SETTINGS.icons.portrait.enabled, true);
+});
+
+test('extractLiveStreamsFromHtml detects both landscape and Portrait streams while ignoring upcoming and VODs', () => {
+  const ytInitialData = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [{
+          tabRenderer: {
+            content: {
+              richGridRenderer: {
+                contents: [
+                  {
+                    richItemRenderer: {
+                      content: {
+                        videoRenderer: {
+                          videoId: 'LIVE_LAND_1',
+                          title: { runs: [{ text: 'Main Gaming Stream' }] },
+                          thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { style: 'LIVE', text: { runs: [{ text: 'LIVE' }] } } }]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        videoRenderer: {
+                          videoId: 'LIVE_PORT_2',
+                          title: { runs: [{ text: 'Gaming (portrait) Vertical View' }] },
+                          badges: [{ metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_LIVE_NOW', label: 'LIVE' } }]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        videoRenderer: {
+                          videoId: 'UPCOMING_03',
+                          title: { runs: [{ text: 'Tomorrow Portrait Stream' }] },
+                          upcomingEventData: { startTime: '1800000000' },
+                          thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { style: 'UPCOMING' } }]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        videoRenderer: {
+                          videoId: 'PAST_VOD_04',
+                          title: { runs: [{ text: 'Yesterday VOD' }] },
+                          thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { style: 'DEFAULT', text: { simpleText: '2:14:00' } } }]
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }]
+      }
+    }
+  };
+
+  const html = `<html><script>var ytInitialData = ${JSON.stringify(ytInitialData)};</script></html>`;
+  const streams = extractLiveStreamsFromHtml(html);
+
+  assert.strictEqual(streams.length, 2);
+  assert.deepStrictEqual(streams[0], { videoId: 'LIVE_LAND_1', title: 'Main Gaming Stream', isPortrait: false });
+  assert.deepStrictEqual(streams[1], { videoId: 'LIVE_PORT_2', title: 'Gaming (portrait) Vertical View', isPortrait: true });
+  assert.strictEqual(isPortraitTitle('My Stream - Portrait'), true);
+  assert.strictEqual(isPortraitTitle('My Stream - Landscape'), false);
+});
+
+test('parseYouTubeActions tags chats and alerts with isPortrait from stream metadata', () => {
+  const actions = [
+    {
+      addChatItemAction: {
+        item: {
+          liveChatTextMessageRenderer: {
+            id: 'ytp1',
+            authorName: { simpleText: 'PhoneViewer' },
+            message: { runs: [{ text: 'Watching on Shorts!' }] }
+          }
+        }
+      }
+    },
+    {
+      addChatItemAction: {
+        item: {
+          liveChatMembershipItemRenderer: {
+            id: 'ytp2',
+            authorName: { simpleText: 'PhoneMember' },
+            headerSubtext: { runs: [{ text: 'New Member' }] }
+          }
+        }
+      }
+    }
+  ];
+
+  const { chats, alerts } = parseYouTubeActions(actions, { isPortrait: true });
+  assert.strictEqual(chats[0].isPortrait, true);
+  assert.strictEqual(alerts[0].isPortrait, true);
 });
 
 test('DonatorTracker ranks top donators and resets cleanly', () => {

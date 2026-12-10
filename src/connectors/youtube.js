@@ -8,9 +8,13 @@ const YT_HEADERS = {
   Cookie: 'CONSENT=YES+cb'
 };
 
+const MAX_CONCURRENT_STREAMS = 4;
+
 function runsToText(runsOrSimple) {
   if (!runsOrSimple) return '';
+  if (typeof runsOrSimple === 'string') return runsOrSimple;
   if (typeof runsOrSimple.simpleText === 'string') return runsOrSimple.simpleText;
+  if (typeof runsOrSimple.content === 'string') return runsOrSimple.content;
   if (!Array.isArray(runsOrSimple.runs)) return '';
   return runsOrSimple.runs
     .map((run) => {
@@ -20,6 +24,10 @@ function runsToText(runsOrSimple) {
       return '';
     })
     .join('');
+}
+
+function isPortraitTitle(title) {
+  return /portrait/i.test(String(title || ''));
 }
 
 function mapYouTubeBadges(authorBadges) {
@@ -53,10 +61,12 @@ function parseNumericAmount(amountStr) {
   return match ? Number(match[1]) : 0;
 }
 
-function parseYouTubeActions(actions) {
+function parseYouTubeActions(actions, streamMeta = {}) {
   const chats = [];
   const alerts = [];
   if (!Array.isArray(actions)) return { chats, alerts };
+
+  const isPortrait = Boolean(streamMeta?.isPortrait);
 
   for (const action of actions) {
     const item = action?.addChatItemAction?.item;
@@ -75,6 +85,7 @@ function parseYouTubeActions(actions) {
         badges: mapYouTubeBadges(r.authorBadges),
         message: runsToText(r.message),
         isAction: false,
+        isPortrait,
         timestamp: ts
       });
     } else if (item.liveChatPaidMessageRenderer) {
@@ -94,6 +105,7 @@ function parseYouTubeActions(actions) {
         badges: [...new Set([...mapYouTubeBadges(r.authorBadges), 'top_donator'])],
         message: `[Super Chat ${amountText}] ${text}`.trim(),
         isAction: false,
+        isPortrait,
         timestamp: ts
       });
 
@@ -106,6 +118,7 @@ function parseYouTubeActions(actions) {
         detail: `Super Chat (${amountText})`,
         message: text,
         value,
+        isPortrait,
         timestamp: ts
       });
     } else if (item.liveChatPaidStickerRenderer) {
@@ -124,6 +137,7 @@ function parseYouTubeActions(actions) {
         detail: `Super Sticker (${amountText})`,
         message: '',
         value,
+        isPortrait,
         timestamp: ts
       });
     } else if (item.liveChatMembershipItemRenderer) {
@@ -141,6 +155,7 @@ function parseYouTubeActions(actions) {
         detail,
         message: runsToText(r.message),
         value: 500,
+        isPortrait,
         timestamp: ts
       });
     } else if (item.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer) {
@@ -161,6 +176,7 @@ function parseYouTubeActions(actions) {
         detail,
         message: '',
         value: count * 500,
+        isPortrait,
         timestamp: ts
       });
     }
@@ -179,22 +195,297 @@ function buildYouTubeLiveUrl(input) {
   return `https://www.youtube.com/@${raw}/live`;
 }
 
+function buildYouTubeChannelTargets(input) {
+  const rawParts = String(input || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const targets = [];
+  for (const raw of rawParts) {
+    if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) {
+      targets.push({
+        kind: 'video',
+        videoId: raw,
+        url: `https://www.youtube.com/watch?v=${raw}`
+      });
+      continue;
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      try {
+        const parsed = new URL(raw);
+        const vParam = parsed.searchParams.get('v');
+        const liveMatch = parsed.pathname.match(/^\/live\/([a-zA-Z0-9_-]{11})/);
+        const shortsMatch = parsed.pathname.match(/^\/shorts\/([a-zA-Z0-9_-]{11})/);
+        const directId = vParam || liveMatch?.[1] || shortsMatch?.[1];
+        if (directId) {
+          targets.push({
+            kind: 'video',
+            videoId: directId,
+            url: `https://www.youtube.com/watch?v=${directId}`
+          });
+          continue;
+        }
+        const basePath = parsed.pathname.replace(/\/(live|streams|videos|shorts|featured)?\/?$/, '');
+        targets.push({
+          kind: 'channel',
+          streamsUrl: `${parsed.origin}${basePath}/streams`,
+          liveUrl: `${parsed.origin}${basePath}/live`
+        });
+        continue;
+      } catch (_) {
+        // Fall through to handle parsing
+      }
+    }
+
+    if (raw.startsWith('@')) {
+      targets.push({
+        kind: 'channel',
+        streamsUrl: `https://www.youtube.com/${raw}/streams`,
+        liveUrl: `https://www.youtube.com/${raw}/live`
+      });
+    } else if (/^UC[a-zA-Z0-9_-]{20,}$/.test(raw)) {
+      targets.push({
+        kind: 'channel',
+        streamsUrl: `https://www.youtube.com/channel/${raw}/streams`,
+        liveUrl: `https://www.youtube.com/channel/${raw}/live`
+      });
+    } else {
+      targets.push({
+        kind: 'channel',
+        streamsUrl: `https://www.youtube.com/@${raw}/streams`,
+        liveUrl: `https://www.youtube.com/@${raw}/live`
+      });
+    }
+  }
+
+  return targets;
+}
+
+function extractAssignedJson(html, markers) {
+  const source = String(html || '');
+  for (const marker of markers) {
+    const idx = source.indexOf(marker);
+    if (idx === -1) continue;
+    const braceStart = source.indexOf('{', idx + marker.length);
+    if (braceStart === -1) continue;
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = braceStart; i < source.length; i++) {
+      const ch = source[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            return JSON.parse(source.slice(braceStart, i + 1));
+          } catch (_) {
+            break;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function extractYtInitialData(html) {
+  return extractAssignedJson(html, [
+    'var ytInitialData =',
+    'window["ytInitialData"] =',
+    "window['ytInitialData'] =",
+    'ytInitialData ='
+  ]);
+}
+
+function hasLiveIndicator(renderer) {
+  if (!renderer || typeof renderer !== 'object') return false;
+  if (renderer.upcomingEventData) return false;
+
+  if (Array.isArray(renderer.thumbnailOverlays)) {
+    for (const overlay of renderer.thumbnailOverlays) {
+      const ts = overlay?.thumbnailOverlayTimeStatusRenderer;
+      if (!ts) continue;
+      const style = String(ts.style || '').toUpperCase();
+      if (style === 'UPCOMING') return false;
+      if (style === 'LIVE') return true;
+      const text = runsToText(ts.text).trim().toUpperCase();
+      if (text === 'LIVE') return true;
+    }
+  }
+
+  if (Array.isArray(renderer.badges)) {
+    for (const badge of renderer.badges) {
+      const mb = badge?.metadataBadgeRenderer;
+      if (!mb) continue;
+      const style = String(mb.style || '').toUpperCase();
+      const iconType = String(mb.icon?.iconType || '').toUpperCase();
+      const label = String(mb.label || '').trim().toUpperCase();
+      if (style === 'BADGE_STYLE_TYPE_LIVE_NOW' || iconType === 'LIVE' || label === 'LIVE') {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function extractLiveStreamsFromHtml(html) {
+  const initialData = extractYtInitialData(html);
+  if (!initialData) return [];
+
+  const found = new Map();
+
+  function addStream(videoId, title) {
+    if (!videoId || found.has(videoId)) return;
+    const cleanTitle = String(title || '').trim();
+    found.set(videoId, {
+      videoId,
+      title: cleanTitle,
+      isPortrait: isPortraitTitle(cleanTitle)
+    });
+  }
+
+  function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+
+    const vr = node.videoRenderer || node.gridVideoRenderer;
+    if (vr && vr.videoId && hasLiveIndicator(vr)) {
+      addStream(vr.videoId, runsToText(vr.title));
+    }
+
+    const reel = node.reelItemRenderer;
+    if (reel && reel.videoId && hasLiveIndicator(reel)) {
+      addStream(reel.videoId, runsToText(reel.headline) || runsToText(reel.title));
+    }
+
+    const shorts = node.shortsLockupViewModel;
+    if (shorts) {
+      const vid =
+        shorts.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ||
+        shorts.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
+        shorts.entityId?.replace(/^shorts-shelf-item-/, '');
+      const badgeText = JSON.stringify(shorts.thumbnailOverlayBadgeViewModel || shorts.inlinePlayerData || '');
+      const isLiveShorts = /\bLIVE\b/i.test(badgeText) && !/\bUPCOMING\b/i.test(badgeText);
+      if (vid && isLiveShorts) {
+        const title =
+          shorts.overlayMetadata?.primaryText?.content ||
+          shorts.accessibilityText ||
+          '';
+        addStream(vid, title);
+      }
+    }
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') walk(val);
+    }
+  }
+
+  walk(initialData);
+  return Array.from(found.values());
+}
+
+function extractLiveVideoFromWatchHtml(html, fallbackTitle = '') {
+  const source = String(html || '');
+  if (!source) return null;
+
+  const apiKeyMatch = source.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+  const versionMatch = source.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+  const continuationMatch =
+    source.match(/"liveChatRenderer":\{.*?"continuation":"([^"]+)"/) ||
+    source.match(/"reloadContinuationData":\{"continuation":"([^"]+)"/);
+
+  if (!apiKeyMatch || !continuationMatch) return null;
+
+  const playerResp = extractAssignedJson(source, [
+    'var ytInitialPlayerResponse =',
+    'window["ytInitialPlayerResponse"] ='
+  ]);
+
+  const videoIdMatch =
+    source.match(/"videoId":"([a-zA-Z0-9_-]{11})"/) ||
+    source.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})">/);
+
+  const metaTitleMatch = source.match(/<meta name="title" content="([^"]+)">/);
+  const htmlTitleMatch = source.match(/<title>([^<]+)<\/title>/i);
+
+  const rawTitle =
+    playerResp?.videoDetails?.title ||
+    metaTitleMatch?.[1] ||
+    (htmlTitleMatch?.[1] ? htmlTitleMatch[1].replace(/\s*-\s*YouTube\s*$/i, '') : '') ||
+    fallbackTitle;
+
+  const videoId = playerResp?.videoDetails?.videoId || videoIdMatch?.[1] || '';
+  const title = String(rawTitle || '').trim();
+
+  return {
+    videoId,
+    title,
+    isPortrait: isPortraitTitle(title),
+    apiKey: apiKeyMatch[1],
+    clientVersion: versionMatch ? versionMatch[1] : '2.20250101.00.00',
+    continuation: continuationMatch[1]
+  };
+}
+
 class YouTubeConnector extends EventEmitter {
-  constructor() {
+  constructor(options = {}) {
     super();
+    this.fetchImpl = options.fetchImpl || ((url, init) => fetch(url, init));
     this.target = '';
     this.stopped = true;
-    this.pollTimer = null;
-    this.retryTimer = null;
-    this.apiKey = '';
-    this.clientVersion = '2.20250101.00.00';
-    this.continuation = '';
-    this.isFirstPoll = true;
+    this.discoveryTimer = null;
+    this.streams = new Map(); // videoId -> stream state
     this.seenIds = new Set();
   }
 
   _emitStatus(state, message) {
     this.emit('status', { platform: 'youtube', state, message });
+  }
+
+  _updateStatus() {
+    if (this.stopped) return;
+    const active = Array.from(this.streams.values());
+    if (active.length === 0) {
+      this._emitStatus('offline', 'No active YouTube live streams — checking every 30s');
+      return;
+    }
+
+    const portraitCount = active.filter((s) => s.isPortrait).length;
+    if (active.length === 1) {
+      const s = active[0];
+      this._emitStatus(
+        'connected',
+        `Connected to YouTube (1 live stream${s.isPortrait ? ' • Portrait' : ''})`
+      );
+      return;
+    }
+
+    this._emitStatus(
+      'connected',
+      `Connected to YouTube (${active.length} live streams${portraitCount > 0 ? ` • ${portraitCount} Portrait` : ''})`
+    );
   }
 
   async connect(usernameOrHandle) {
@@ -209,58 +500,124 @@ class YouTubeConnector extends EventEmitter {
     this.target = clean;
     this.stopped = false;
     this.seenIds.clear();
-    await this._discoverStream();
+    this._emitStatus('connecting', `Checking YouTube live streams for "${this.target}"...`);
+    await this._discoverAllStreams();
   }
 
-  async _discoverStream() {
+  _scheduleNextDiscovery() {
     if (this.stopped) return;
-    this._emitStatus('connecting', `Checking YouTube live status for "${this.target}"...`);
+    clearTimeout(this.discoveryTimer);
+    const delayMs = this.streams.size > 0 ? 45000 : 30000;
+    this.discoveryTimer = setTimeout(() => this._discoverAllStreams(), delayMs);
+  }
 
-    const url = buildYouTubeLiveUrl(this.target);
-    let html = '';
-    try {
-      const res = await fetch(url, { headers: YT_HEADERS, redirect: 'follow' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      html = await res.text();
-    } catch (err) {
-      this._scheduleRetry('reconnecting', `YouTube lookup failed (${err.message})`);
-      return;
+  async _discoverAllStreams() {
+    if (this.stopped) return;
+
+    const targets = buildYouTubeChannelTargets(this.target);
+    const candidates = new Map(); // videoId -> { videoId, title, preloadedWatch }
+
+    for (const t of targets) {
+      if (this.stopped) return;
+
+      if (t.kind === 'video') {
+        if (!candidates.has(t.videoId)) {
+          candidates.set(t.videoId, { videoId: t.videoId, title: '', preloadedWatch: null });
+        }
+        continue;
+      }
+
+      // 1. Check /streams page for all concurrent active streams (e.g., Landscape + Portrait)
+      try {
+        const res = await this.fetchImpl(t.streamsUrl, { headers: YT_HEADERS, redirect: 'follow' });
+        if (res.ok) {
+          const html = await res.text();
+          for (const s of extractLiveStreamsFromHtml(html)) {
+            if (!candidates.has(s.videoId)) {
+              candidates.set(s.videoId, { videoId: s.videoId, title: s.title, preloadedWatch: null });
+            }
+          }
+        }
+      } catch (_) {}
+
+      // 2. Also check /live redirect in case only /live surfaces a stream
+      try {
+        const res = await this.fetchImpl(t.liveUrl, { headers: YT_HEADERS, redirect: 'follow' });
+        if (res.ok) {
+          const html = await res.text();
+          const liveWatch = extractLiveVideoFromWatchHtml(html);
+          if (liveWatch?.videoId && !candidates.has(liveWatch.videoId)) {
+            candidates.set(liveWatch.videoId, {
+              videoId: liveWatch.videoId,
+              title: liveWatch.title,
+              preloadedWatch: liveWatch
+            });
+          }
+        }
+      } catch (_) {}
     }
 
     if (this.stopped) return;
 
-    const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-    const versionMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
-    const continuationMatch =
-      html.match(/"liveChatRenderer":\{.*?"continuation":"([^"]+)"/) ||
-      html.match(/"reloadContinuationData":\{"continuation":"([^"]+)"/);
+    const candidateList = Array.from(candidates.values()).slice(0, MAX_CONCURRENT_STREAMS);
+    for (const cand of candidateList) {
+      if (this.stopped) return;
+      if (this.streams.has(cand.videoId)) continue;
+      if (this.streams.size >= MAX_CONCURRENT_STREAMS) break;
 
-    if (!apiKeyMatch || !continuationMatch) {
-      this._scheduleRetry('offline', 'Stream offline or chat unavailable — checking every 30s');
-      return;
+      let watchInfo = cand.preloadedWatch;
+      if (!watchInfo) {
+        try {
+          const res = await this.fetchImpl(
+            `https://www.youtube.com/watch?v=${encodeURIComponent(cand.videoId)}`,
+            { headers: YT_HEADERS, redirect: 'follow' }
+          );
+          if (res.ok) {
+            const html = await res.text();
+            watchInfo = extractLiveVideoFromWatchHtml(html, cand.title);
+          }
+        } catch (_) {}
+      }
+
+      if (this.stopped) return;
+      if (!watchInfo || !watchInfo.continuation || !watchInfo.apiKey) continue;
+
+      const finalTitle = watchInfo.title || cand.title;
+      const streamObj = {
+        videoId: watchInfo.videoId || cand.videoId,
+        title: finalTitle,
+        isPortrait: isPortraitTitle(finalTitle),
+        apiKey: watchInfo.apiKey,
+        clientVersion: watchInfo.clientVersion,
+        continuation: watchInfo.continuation,
+        isFirstPoll: true,
+        pollTimer: null
+      };
+
+      this.streams.set(streamObj.videoId, streamObj);
+      this._scheduleStreamPoll(streamObj.videoId, 200);
     }
 
-    this.apiKey = apiKeyMatch[1];
-    if (versionMatch) this.clientVersion = versionMatch[1];
-    this.continuation = continuationMatch[1];
-    this.isFirstPoll = true;
-
-    this._emitStatus('connected', `Connected to YouTube (${this.target})`);
-    this._scheduleNextPoll(200);
+    this._updateStatus();
+    this._scheduleNextDiscovery();
   }
 
-  _scheduleNextPoll(delayMs) {
+  _scheduleStreamPoll(videoId, delayMs) {
     if (this.stopped) return;
-    clearTimeout(this.pollTimer);
-    this.pollTimer = setTimeout(() => this._pollOnce(), delayMs);
+    const stream = this.streams.get(videoId);
+    if (!stream) return;
+    clearTimeout(stream.pollTimer);
+    stream.pollTimer = setTimeout(() => this._pollStream(videoId), delayMs);
   }
 
-  async _pollOnce() {
-    if (this.stopped || !this.continuation || !this.apiKey) return;
+  async _pollStream(videoId) {
+    if (this.stopped) return;
+    const stream = this.streams.get(videoId);
+    if (!stream || !stream.continuation || !stream.apiKey) return;
 
     try {
-      const res = await fetch(
-        `https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=${encodeURIComponent(this.apiKey)}`,
+      const res = await this.fetchImpl(
+        `https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=${encodeURIComponent(stream.apiKey)}`,
         {
           method: 'POST',
           headers: {
@@ -271,10 +628,10 @@ class YouTubeConnector extends EventEmitter {
             context: {
               client: {
                 clientName: 'WEB',
-                clientVersion: this.clientVersion
+                clientVersion: stream.clientVersion
               }
             },
-            continuation: this.continuation
+            continuation: stream.continuation
           })
         }
       );
@@ -284,22 +641,26 @@ class YouTubeConnector extends EventEmitter {
       }
 
       const json = await res.json();
-      if (this.stopped) return;
+      if (this.stopped || !this.streams.has(videoId)) return;
 
       const contBlock = json?.continuationContents?.liveChatContinuation;
       if (!contBlock) {
-        this._scheduleRetry('offline', 'YouTube live chat ended — checking every 30s');
+        this._removeStream(videoId);
         return;
       }
 
       const actions = contBlock.actions || [];
-      if (this.isFirstPoll) {
-        this.isFirstPoll = false;
-        const { chats, alerts } = parseYouTubeActions(actions);
+      const { chats, alerts } = parseYouTubeActions(actions, {
+        videoId: stream.videoId,
+        title: stream.title,
+        isPortrait: stream.isPortrait
+      });
+
+      if (stream.isFirstPoll) {
+        stream.isFirstPoll = false;
         for (const c of chats) this._markSeen(c.id);
         for (const a of alerts) this._markSeen(a.id);
       } else {
-        const { chats, alerts } = parseYouTubeActions(actions);
         for (const chat of chats) {
           if (this._markSeen(chat.id)) this.emit('chat', chat);
         }
@@ -311,44 +672,44 @@ class YouTubeConnector extends EventEmitter {
       const contItem = contBlock.continuations?.[0];
       const nextData = contItem?.invalidationContinuationData || contItem?.timedContinuationData;
       if (!nextData?.continuation) {
-        this._scheduleRetry('offline', 'YouTube live chat closed — checking every 30s');
+        this._removeStream(videoId);
         return;
       }
 
-      this.continuation = nextData.continuation;
+      stream.continuation = nextData.continuation;
       const waitMs = Math.min(10000, Math.max(1500, Number(nextData.timeoutMs) || 3000));
-      this._scheduleNextPoll(waitMs);
-    } catch (err) {
-      this._scheduleRetry('reconnecting', `YouTube poll error (${err.message})`);
+      this._scheduleStreamPoll(videoId, waitMs);
+    } catch (_) {
+      this._removeStream(videoId);
     }
+  }
+
+  _removeStream(videoId) {
+    const stream = this.streams.get(videoId);
+    if (!stream) return;
+    clearTimeout(stream.pollTimer);
+    this.streams.delete(videoId);
+    this._updateStatus();
   }
 
   _markSeen(id) {
     if (this.seenIds.has(id)) return false;
     this.seenIds.add(id);
-    if (this.seenIds.size > 1500) {
+    if (this.seenIds.size > 2000) {
       const oldest = this.seenIds.values().next().value;
       this.seenIds.delete(oldest);
     }
     return true;
   }
 
-  _scheduleRetry(state, message) {
-    if (this.stopped) return;
-    clearTimeout(this.pollTimer);
-    clearTimeout(this.retryTimer);
-    this._emitStatus(state, message);
-    this.retryTimer = setTimeout(() => this._discoverStream(), 30000);
-  }
-
   disconnect() {
     this.stopped = true;
-    clearTimeout(this.pollTimer);
-    clearTimeout(this.retryTimer);
-    this.pollTimer = null;
-    this.retryTimer = null;
-    this.continuation = '';
-    this.apiKey = '';
+    clearTimeout(this.discoveryTimer);
+    this.discoveryTimer = null;
+    for (const stream of this.streams.values()) {
+      clearTimeout(stream.pollTimer);
+    }
+    this.streams.clear();
     this._emitStatus('idle', 'Disconnected');
   }
 }
@@ -356,5 +717,10 @@ class YouTubeConnector extends EventEmitter {
 module.exports = {
   YouTubeConnector,
   parseYouTubeActions,
-  buildYouTubeLiveUrl
+  buildYouTubeLiveUrl,
+  buildYouTubeChannelTargets,
+  extractYtInitialData,
+  extractLiveStreamsFromHtml,
+  extractLiveVideoFromWatchHtml,
+  isPortraitTitle
 };

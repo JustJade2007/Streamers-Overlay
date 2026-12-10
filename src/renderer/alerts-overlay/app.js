@@ -83,6 +83,11 @@
     user.textContent = evt.displayName || evt.username || 'Viewer';
     body.appendChild(user);
 
+    if (evt.isPortrait) {
+      const phoneIcon = window.IconRenderer.createIconElement('portrait', settings, 16);
+      if (phoneIcon) body.appendChild(phoneIcon);
+    }
+
     if (evt.detail) {
       const detail = document.createElement('span');
       detail.className = 'alert-detail';
