@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.5] - 2026-12-10
+### Added
+- Defaultly-off, customizable **TTS Bot** with **Command Mode** (e.g., `!tts` or custom prefix), **Automatic Mode** (speaks messages automatically for selected roles), per-role permissions (`Everyone`, `Followers`, `Subscribers`, `VIPs`, `Moderators`, `Broadcaster`, `Founders`, `Top Donators`, `Verified`), and per-platform filtering.
+- Windows speech voice selector, speed/pitch/volume sliders, username format template, per-user & global cooldowns, URL stripping, ignored users, blocked words, and **Test Voice / Skip Current / Clear Queue** controls in Settings and the system tray.
+
 ## [0.1.4] - 2026-12-10
 ### Added
 - Transparent, movable, click-through **Viewer Count Overlay** displaying live viewer counts for each connected source (Twitch, Kick, YouTube, TikTok) plus an optional combined total.

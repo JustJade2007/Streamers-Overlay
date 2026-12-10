@@ -39,6 +39,7 @@ class ConnectorManager extends EventEmitter {
       tiktok: { viewers: null, live: false }
     };
 
+    this.sessionFollowers = new Set();
     this.logs = [];
     this._bindEvents();
   }
@@ -65,6 +66,8 @@ class ConnectorManager extends EventEmitter {
 
       conn.on('chat', (chatMsg) => {
         const enriched = { ...chatMsg, badges: [...(chatMsg.badges || [])] };
+        const followerKey = `${String(enriched.platform || '').toLowerCase()}:${String(enriched.username || '').trim().toLowerCase()}`;
+        enriched.isFollower = Boolean(enriched.isFollower || this.sessionFollowers.has(followerKey));
         if (
           this.donatorTracker.isTopDonator(enriched.platform, enriched.username) &&
           !enriched.badges.includes('top_donator')
@@ -75,6 +78,10 @@ class ConnectorManager extends EventEmitter {
       });
 
       conn.on('alert', (alertEvt) => {
+        if (alertEvt.type === 'follow' && alertEvt.username) {
+          const followerKey = `${String(alertEvt.platform || '').toLowerCase()}:${String(alertEvt.username).trim().toLowerCase()}`;
+          this.sessionFollowers.add(followerKey);
+        }
         if (alertEvt.value > 0 && (alertEvt.type === 'donation' || alertEvt.type === 'gift_sub')) {
           this.donatorTracker.recordContribution(
             alertEvt.platform,

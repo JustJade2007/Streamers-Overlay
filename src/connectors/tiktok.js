@@ -88,6 +88,9 @@ class TikTokConnector extends EventEmitter {
       const user = data?.user || {};
       const uname = user.uniqueId || user.displayId || user.nickname || 'tiktok_user';
       const displayName = user.nickname || uname;
+      const isFollower = Boolean(
+        data?.userIdentity?.isFollowerOfAnchor || Number(user?.followInfo?.followStatus || 0) > 0
+      );
 
       this.emit('chat', {
         id: data?.common?.msgId || `tt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -96,6 +99,7 @@ class TikTokConnector extends EventEmitter {
         displayName,
         color: '',
         badges: extractTikTokBadges(data, this.username),
+        isFollower,
         message: data?.content || data?.comment || '',
         isAction: false,
         timestamp: Date.now()

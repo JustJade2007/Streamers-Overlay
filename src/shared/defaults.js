@@ -172,6 +172,49 @@ const DEFAULT_SETTINGS = {
     bgOpacity: 0.78,
     cardRadius: 10,
     textColor: '#f3f4f6'
+  },
+  tts: {
+    enabled: false,
+    platforms: { twitch: true, kick: true, youtube: true, tiktok: true },
+    commandEnabled: true,
+    commandPrefix: '!tts',
+    commandRoles: {
+      everyone: false,
+      follower: false,
+      sub: true,
+      vip: true,
+      mod: true,
+      broadcaster: true,
+      founder: true,
+      top_donator: true,
+      verified: false
+    },
+    autoEnabled: false,
+    autoRoles: {
+      everyone: false,
+      follower: false,
+      sub: true,
+      vip: true,
+      mod: false,
+      broadcaster: false,
+      founder: true,
+      top_donator: true,
+      verified: false
+    },
+    voiceName: '',
+    rate: 1.0,
+    pitch: 1.0,
+    volume: 0.85,
+    readUsername: true,
+    usernameTemplate: '{user} says {message}',
+    maxChars: 240,
+    userCooldownSeconds: 10,
+    globalCooldownSeconds: 0,
+    maxQueueSize: 10,
+    ignoreLinks: true,
+    ignoreOtherCommands: true,
+    ignoredUsers: '',
+    blockedWords: ''
   }
 };
 

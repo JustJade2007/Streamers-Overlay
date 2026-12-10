@@ -13,10 +13,11 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 - **Custom Icons & Badges**: Built-in crisp SVG icons for all 4 platforms plus `Broadcaster`, `Moderator`, `VIP`, `Subscriber`, `Founder`, `Top Donator`, and `Verified` badges—each customizable in color, visibility, size, or replaceable with your own PNG/SVG/GIF image.
 - **Customizable Chat Lifecycle & Styling**: Configure max visible messages, auto-fade duration, flow direction, layout style (`Cards`, `Compact`, `Minimal`), animation, fonts, colors, opacity, and corner radius.
 - **Silence-Aware Chat Chime & Alert Sounds**: Plays a subtle built-in chime (or custom MP3/WAV/OGG file) only when a new chat message arrives after `20+` seconds of silence (configurable), plus independent sound options for alerts.
+- **Optional TTS Bot (Off by Default)**: Enable command-based (`!tts`) or automatic Text-to-Speech filtered by platform and user roles (Subscribers, VIPs, Followers, Moderators, Top Donators, etc.), with customizable Windows voice, speed, pitch, cooldowns, and word/link filters.
 
 ## Running the App
 
-- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.4.exe` (or double-click `Launch-StreamChatOverlay.bat`).
+- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.5.exe` (or double-click `Launch-StreamChatOverlay.bat`).
 - **From Source**:
   ```bash
   npm install
@@ -29,7 +30,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 npm run build
 ```
 
-This generates `dist\StreamChatOverlay-0.1.4.exe`.
+This generates `dist\StreamChatOverlay-0.1.5.exe`.
 
 ## Running Tests
 

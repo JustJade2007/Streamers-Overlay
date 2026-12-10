@@ -365,6 +365,21 @@ function rebuildTrayMenu() {
     },
     { type: 'separator' },
     {
+      label: 'Enable TTS Bot',
+      type: 'checkbox',
+      checked: Boolean(currentSettings.tts?.enabled),
+      click: (item) => updateSettings({ tts: { enabled: item.checked } })
+    },
+    {
+      label: 'Skip / Clear TTS Queue',
+      click: () => {
+        if (chatWindow && !chatWindow.isDestroyed()) {
+          chatWindow.webContents.send('tts:command', { action: 'clear' });
+        }
+      }
+    },
+    { type: 'separator' },
+    {
       label: 'Reconnect All Platforms',
       click: () => connectorManager?.reconnectAll(currentSettings.platforms)
     },
@@ -471,6 +486,27 @@ function setupIpc() {
     return connectorManager ? connectorManager.getViewers() : { platforms: {}, total: 0 };
   });
 
+  ipcMain.handle('tts:skip', () => {
+    if (chatWindow && !chatWindow.isDestroyed()) {
+      chatWindow.webContents.send('tts:command', { action: 'skip' });
+    }
+    return true;
+  });
+
+  ipcMain.handle('tts:clear', () => {
+    if (chatWindow && !chatWindow.isDestroyed()) {
+      chatWindow.webContents.send('tts:command', { action: 'clear' });
+    }
+    return true;
+  });
+
+  ipcMain.handle('tts:test', () => {
+    if (chatWindow && !chatWindow.isDestroyed()) {
+      chatWindow.webContents.send('tts:command', { action: 'test' });
+    }
+    return true;
+  });
+
   ipcMain.handle('test:chat', () => {
     const preview = {
       id: `preview-${Date.now()}`,
@@ -481,6 +517,7 @@ function setupIpc() {
       badges: ['vip', 'sub'],
       message: 'Overlay preview message — layout, icons, and sound test.',
       isAction: false,
+      isPreview: true,
       timestamp: Date.now()
     };
     if (chatWindow && !chatWindow.isDestroyed()) {

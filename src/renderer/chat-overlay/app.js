@@ -4,6 +4,8 @@
   const container = document.getElementById('chat-container');
   const chrome = window.OverlayChrome.initOverlayChrome('chat', 'Chat Overlay');
   const chime = new window.SoundEngine.SilenceAwareChime(20);
+  const ttsEngine = new window.TtsEngine.TtsQueue();
+  const ttsCooldownState = { lastGlobalAt: 0, byUser: new Map() };
 
   let settings = window.OverlayDefaults.deepClone(window.OverlayDefaults.DEFAULT_SETTINGS);
   const activeMessages = []; // { el, timer }
@@ -42,6 +44,9 @@
 
     chrome.updateState(c.locked, settings.hotkey);
     chime.setSilenceSeconds(settings.sound?.silenceSeconds ?? 20);
+    if (!settings.tts?.enabled) {
+      ttsEngine.clear();
+    }
     trimOverflow();
   }
 
@@ -169,6 +174,18 @@
         volume: settings.sound.chatVolume
       });
     }
+
+    if (!msg.isPreview && settings.tts?.enabled) {
+      const ttsResult = window.TtsEvaluator.evaluateTtsMessage(
+        msg,
+        settings.tts,
+        ttsCooldownState,
+        Date.now()
+      );
+      if (ttsResult.speak) {
+        ttsEngine.enqueue(ttsResult.text, settings.tts);
+      }
+    }
   }
 
   window.overlayAPI.getSettings().then((initial) => {
@@ -177,4 +194,10 @@
 
   window.overlayAPI.onSettingsChanged((next) => applySettings(next));
   window.overlayAPI.onChatMessage((msg) => addChatMessage(msg));
+  window.overlayAPI.onTtsCommand((cmd) => {
+    if (!cmd) return;
+    if (cmd.action === 'skip') ttsEngine.skip();
+    else if (cmd.action === 'clear') ttsEngine.clear();
+    else if (cmd.action === 'test') ttsEngine.speakTest(settings.tts);
+  });
 })();

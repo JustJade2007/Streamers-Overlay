@@ -24,6 +24,7 @@
         <button class="nav-btn" data-tab="sound">Sound</button>
         <button class="nav-btn" data-tab="alerts">Alerts Window</button>
         <button class="nav-btn" data-tab="viewers">Viewer Count</button>
+        <button class="nav-btn" data-tab="tts">TTS Bot</button>
         <button class="nav-btn" data-tab="activity">Activity &amp; Leaderboard</button>
       </nav>
 
@@ -408,6 +409,131 @@
         <div class="card" style="margin-top: 16px;">
           <h3>Live Viewer Readout</h3>
           <div id="viewers-live-readout" class="leaderboard-list"></div>
+        </div>
+      </section>
+
+      <!-- TTS Bot Tab -->
+      <section class="tab-panel" id="tab-tts">
+        <div class="panel-header">
+          <div>
+            <h1>TTS Bot</h1>
+            <p class="subtitle">Off by default. Configure command-triggered or automatic Text-to-Speech by role and platform.</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-tts-test" class="btn btn-secondary">Test Voice</button>
+            <button id="btn-tts-skip" class="btn btn-ghost">Skip Current</button>
+            <button id="btn-tts-clear" class="btn btn-ghost">Clear Queue</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Master &amp; Platforms</h3>
+            <div class="field-row">
+              <label>Enable TTS Bot</label>
+              <input type="checkbox" id="tts-enabled" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label>Allowed Platforms</label>
+              <div class="pill-check-grid">
+                <label class="check-chip"><input type="checkbox" id="tts-plat-twitch" /> Twitch</label>
+                <label class="check-chip"><input type="checkbox" id="tts-plat-kick" /> Kick</label>
+                <label class="check-chip"><input type="checkbox" id="tts-plat-youtube" /> YouTube</label>
+                <label class="check-chip"><input type="checkbox" id="tts-plat-tiktok" /> TikTok</label>
+              </div>
+            </div>
+            <div class="field-col">
+              <label for="tts-voice">Windows Voice</label>
+              <select id="tts-voice" class="input"></select>
+            </div>
+            <div class="field-col">
+              <label for="tts-volume">Volume: <strong id="val-tts-volume">85%</strong></label>
+              <input type="range" id="tts-volume" min="0" max="1" step="0.05" />
+            </div>
+            <div class="field-col">
+              <label for="tts-rate">Speed (Rate): <strong id="val-tts-rate">1.0x</strong></label>
+              <input type="range" id="tts-rate" min="0.5" max="2.5" step="0.1" />
+            </div>
+            <div class="field-col">
+              <label for="tts-pitch">Pitch: <strong id="val-tts-pitch">1.0</strong></label>
+              <input type="range" id="tts-pitch" min="0.5" max="2.0" step="0.1" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Speech Format &amp; Filters</h3>
+            <div class="field-row">
+              <label>Read Username</label>
+              <input type="checkbox" id="tts-read-username" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="tts-template">Format Template</label>
+              <input type="text" id="tts-template" class="input" placeholder="{user} says {message}" />
+              <span class="help-text">Placeholders: {user}, {platform}, {message}</span>
+            </div>
+            <div class="field-col">
+              <label for="tts-user-cd">Per-User Cooldown (seconds): <strong id="val-tts-user-cd">10s</strong></label>
+              <input type="range" id="tts-user-cd" min="0" max="120" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="tts-global-cd">Global Cooldown (seconds): <strong id="val-tts-global-cd">0s</strong></label>
+              <input type="range" id="tts-global-cd" min="0" max="60" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="tts-max-chars">Max Characters: <strong id="val-tts-max-chars">240</strong></label>
+              <input type="range" id="tts-max-chars" min="40" max="500" step="10" />
+            </div>
+            <div class="field-col">
+              <label for="tts-max-queue">Max Queue Size: <strong id="val-tts-max-queue">10</strong></label>
+              <input type="range" id="tts-max-queue" min="1" max="30" step="1" />
+            </div>
+            <div class="field-row">
+              <label>Strip URLs / Links</label>
+              <input type="checkbox" id="tts-ignore-links" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="tts-ignored-users">Ignored Users (comma-separated)</label>
+              <input type="text" id="tts-ignored-users" class="input" placeholder="Comma-separated usernames to ignore" />
+            </div>
+            <div class="field-col">
+              <label for="tts-blocked-words">Blocked Words (comma-separated)</label>
+              <input type="text" id="tts-blocked-words" class="input" placeholder="Comma-separated words to skip" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Command Mode</h3>
+            <div class="field-row">
+              <label>Enable Command TTS</label>
+              <input type="checkbox" id="tts-command-enabled" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="tts-command-prefix">Command Prefix</label>
+              <input type="text" id="tts-command-prefix" class="input" placeholder="!tts" />
+            </div>
+            <div class="field-col">
+              <label>Who Can Use the Command</label>
+              <div id="tts-command-roles" class="pill-check-grid"></div>
+              <span class="help-text">Keyless follower tracking uses TikTok follower status plus live follows seen during this session on Kick/TikTok.</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Automatic Mode (No Command Needed)</h3>
+            <div class="field-row">
+              <label>Enable Automatic TTS</label>
+              <input type="checkbox" id="tts-auto-enabled" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Ignore Other "!" Commands</label>
+              <input type="checkbox" id="tts-ignore-other-cmds" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label>Who Gets Automatic TTS</label>
+              <div id="tts-auto-roles" class="pill-check-grid"></div>
+              <span class="help-text">Every chat message from selected roles on allowed platforms will be spoken automatically.</span>
+            </div>
+          </div>
         </div>
       </section>
 

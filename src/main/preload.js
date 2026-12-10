@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   getLeaderboard: () => ipcRenderer.invoke('leaderboard:get'),
   resetLeaderboard: () => ipcRenderer.invoke('leaderboard:reset'),
   getViewers: () => ipcRenderer.invoke('viewers:get'),
+  skipTts: () => ipcRenderer.invoke('tts:skip'),
+  clearTts: () => ipcRenderer.invoke('tts:clear'),
+  testTts: () => ipcRenderer.invoke('tts:test'),
   sendTestChat: () => ipcRenderer.invoke('test:chat'),
   sendTestAlert: (eventType) => ipcRenderer.invoke('test:alert', eventType),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
@@ -30,5 +33,6 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   onAlertEvent: (cb) => subscribe('alert:event', cb),
   onStatusChanged: (cb) => subscribe('connectors:status', cb),
   onLeaderboardChanged: (cb) => subscribe('leaderboard:changed', cb),
-  onViewersChanged: (cb) => subscribe('viewers:changed', cb)
+  onViewersChanged: (cb) => subscribe('viewers:changed', cb),
+  onTtsCommand: (cb) => subscribe('tts:command', cb)
 });

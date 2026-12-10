@@ -34,6 +34,18 @@
     }
   ];
 
+  const TTS_ROLE_META = [
+    { id: 'everyone', label: 'Everyone' },
+    { id: 'follower', label: 'Followers' },
+    { id: 'sub', label: 'Subscribers' },
+    { id: 'vip', label: 'VIPs' },
+    { id: 'mod', label: 'Moderators' },
+    { id: 'broadcaster', label: 'Broadcaster' },
+    { id: 'founder', label: 'Founders' },
+    { id: 'top_donator', label: 'Top Donators' },
+    { id: 'verified', label: 'Verified' }
+  ];
+
   // Tab navigation
   document.getElementById('nav-list').addEventListener('click', (e) => {
     const btn = e.target.closest('.nav-btn');
@@ -497,6 +509,82 @@
     document.getElementById('viewers-card-radius').value = v.cardRadius ?? 10;
     document.getElementById('val-viewers-radius').textContent = `${v.cardRadius ?? 10}px`;
     document.getElementById('viewers-text-color').value = v.textColor || '#f3f4f6';
+
+    // TTS Bot tab
+    const t = settings.tts || {};
+    document.getElementById('tts-enabled').checked = Boolean(t.enabled);
+    for (const p of ['twitch', 'kick', 'youtube', 'tiktok']) {
+      document.getElementById(`tts-plat-${p}`).checked = t.platforms?.[p] !== false;
+    }
+    document.getElementById('tts-voice').value = t.voiceName || '';
+    document.getElementById('tts-volume').value = t.volume ?? 0.85;
+    document.getElementById('val-tts-volume').textContent = `${Math.round((t.volume ?? 0.85) * 100)}%`;
+    document.getElementById('tts-rate').value = t.rate ?? 1.0;
+    document.getElementById('val-tts-rate').textContent = `${Number(t.rate ?? 1.0).toFixed(1)}x`;
+    document.getElementById('tts-pitch').value = t.pitch ?? 1.0;
+    document.getElementById('val-tts-pitch').textContent = Number(t.pitch ?? 1.0).toFixed(1);
+
+    document.getElementById('tts-read-username').checked = Boolean(t.readUsername);
+    document.getElementById('tts-template').value = t.usernameTemplate || '{user} says {message}';
+    document.getElementById('tts-user-cd').value = t.userCooldownSeconds ?? 10;
+    document.getElementById('val-tts-user-cd').textContent = `${t.userCooldownSeconds ?? 10}s`;
+    document.getElementById('tts-global-cd').value = t.globalCooldownSeconds ?? 0;
+    document.getElementById('val-tts-global-cd').textContent = `${t.globalCooldownSeconds ?? 0}s`;
+    document.getElementById('tts-max-chars').value = t.maxChars ?? 240;
+    document.getElementById('val-tts-max-chars').textContent = String(t.maxChars ?? 240);
+    document.getElementById('tts-max-queue').value = t.maxQueueSize ?? 10;
+    document.getElementById('val-tts-max-queue').textContent = String(t.maxQueueSize ?? 10);
+    document.getElementById('tts-ignore-links').checked = Boolean(t.ignoreLinks);
+    document.getElementById('tts-ignored-users').value = t.ignoredUsers || '';
+    document.getElementById('tts-blocked-words').value = t.blockedWords || '';
+
+    document.getElementById('tts-command-enabled').checked = Boolean(t.commandEnabled);
+    document.getElementById('tts-command-prefix').value = t.commandPrefix || '!tts';
+    document.getElementById('tts-auto-enabled').checked = Boolean(t.autoEnabled);
+    document.getElementById('tts-ignore-other-cmds').checked = Boolean(t.ignoreOtherCommands);
+
+    renderTtsRoleCheckboxes('tts-command-roles', 'commandRoles', t.commandRoles || {});
+    renderTtsRoleCheckboxes('tts-auto-roles', 'autoRoles', t.autoRoles || {});
+  }
+
+  function populateTtsVoices() {
+    const sel = document.getElementById('tts-voice');
+    if (!sel || !('speechSynthesis' in window)) return;
+    const current = settings.tts?.voiceName || '';
+    const voices = window.speechSynthesis.getVoices() || [];
+    sel.innerHTML = '';
+
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = 'System Default Voice';
+    sel.appendChild(defOpt);
+
+    for (const v of voices) {
+      const opt = document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = `${v.name} (${v.lang})`;
+      sel.appendChild(opt);
+    }
+    sel.value = current;
+  }
+
+  function renderTtsRoleCheckboxes(containerId, settingsKey, roleMap) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = '';
+    for (const role of TTS_ROLE_META) {
+      const label = document.createElement('label');
+      label.className = 'check-chip';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = Boolean(roleMap[role.id]);
+      cb.addEventListener('change', () => {
+        patchSettings({ tts: { [settingsKey]: { [role.id]: cb.checked } } });
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(role.label));
+      el.appendChild(label);
+    }
   }
 
   function renderViewersReadout() {
@@ -689,10 +777,43 @@
     bindValue('viewers-bg-opacity', 'input', (v) => ({ viewersOverlay: { bgOpacity: Number(v) } }));
     bindValue('viewers-card-radius', 'input', (v) => ({ viewersOverlay: { cardRadius: Number(v) } }));
     bindValue('viewers-text-color', 'change', (v) => ({ viewersOverlay: { textColor: v } }));
+
+    // TTS Bot controls
+    document.getElementById('btn-tts-test').addEventListener('click', () => window.overlayAPI.testTts());
+    document.getElementById('btn-tts-skip').addEventListener('click', () => window.overlayAPI.skipTts());
+    document.getElementById('btn-tts-clear').addEventListener('click', () => window.overlayAPI.clearTts());
+
+    bindCheckbox('tts-enabled', (v) => ({ tts: { enabled: v } }));
+    for (const p of ['twitch', 'kick', 'youtube', 'tiktok']) {
+      bindCheckbox(`tts-plat-${p}`, (v) => ({ tts: { platforms: { [p]: v } } }));
+    }
+    bindValue('tts-voice', 'change', (v) => ({ tts: { voiceName: v } }));
+    bindValue('tts-volume', 'input', (v) => ({ tts: { volume: Number(v) } }));
+    bindValue('tts-rate', 'input', (v) => ({ tts: { rate: Number(v) } }));
+    bindValue('tts-pitch', 'input', (v) => ({ tts: { pitch: Number(v) } }));
+
+    bindCheckbox('tts-read-username', (v) => ({ tts: { readUsername: v } }));
+    bindValue('tts-template', 'change', (v) => ({ tts: { usernameTemplate: v } }));
+    bindValue('tts-user-cd', 'input', (v) => ({ tts: { userCooldownSeconds: Number(v) } }));
+    bindValue('tts-global-cd', 'input', (v) => ({ tts: { globalCooldownSeconds: Number(v) } }));
+    bindValue('tts-max-chars', 'input', (v) => ({ tts: { maxChars: Number(v) } }));
+    bindValue('tts-max-queue', 'input', (v) => ({ tts: { maxQueueSize: Number(v) } }));
+    bindCheckbox('tts-ignore-links', (v) => ({ tts: { ignoreLinks: v } }));
+    bindValue('tts-ignored-users', 'change', (v) => ({ tts: { ignoredUsers: v } }));
+    bindValue('tts-blocked-words', 'change', (v) => ({ tts: { blockedWords: v } }));
+
+    bindCheckbox('tts-command-enabled', (v) => ({ tts: { commandEnabled: v } }));
+    bindValue('tts-command-prefix', 'change', (v) => ({ tts: { commandPrefix: v.trim() || '!tts' } }));
+    bindCheckbox('tts-auto-enabled', (v) => ({ tts: { autoEnabled: v } }));
+    bindCheckbox('tts-ignore-other-cmds', (v) => ({ tts: { ignoreOtherCommands: v } }));
   }
 
   async function init() {
     populateSoundPresets();
+    populateTtsVoices();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener('voiceschanged', populateTtsVoices);
+    }
     bindStaticControls();
 
     const [loadedSettings, statusState, board, viewers, version] = await Promise.all([

@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { evaluateTtsMessage } = require('../src/shared/ttsEvaluator');
 const { DonatorTracker } = require('../src/core/donatorTracker');
 const { parseIrcLine, handleIrcMessage, parseTwitchGqlViewers } = require('../src/connectors/twitch');
 const { parseKickPusherFrame, parseKickChannelViewers } = require('../src/connectors/kick');
@@ -32,6 +33,9 @@ test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
   assert.strictEqual(DEFAULT_SETTINGS.platforms.youtube.pollIntervalMs, 1000);
   assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.enabled, true);
   assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.showTotal, true);
+  assert.strictEqual(DEFAULT_SETTINGS.tts.enabled, false);
+  assert.strictEqual(DEFAULT_SETTINGS.tts.ignoredUsers, '');
+  assert.strictEqual(DEFAULT_SETTINGS.tts.blockedWords, '');
 });
 
 test('mergeSettings preserves defaults when given partial overrides', () => {
@@ -413,6 +417,107 @@ test('Viewer parsers handle Twitch, Kick, TikTok, and summed YouTube multi-strea
     viewers: 205,
     streamCount: 2
   });
+});
+
+test('TTS evaluator supports command/auto modes, role & platform filters, cooldowns, and text filters', () => {
+  const baseTts = mergeSettings({
+    tts: {
+      enabled: true,
+      platforms: { twitch: true, kick: false, youtube: true, tiktok: true },
+      commandEnabled: true,
+      commandPrefix: '!tts',
+      commandRoles: { everyone: false, follower: true, sub: true, vip: true },
+      autoEnabled: true,
+      autoRoles: { everyone: false, vip: true, top_donator: true },
+      userCooldownSeconds: 10,
+      maxChars: 35,
+      ignoreLinks: true,
+      ignoreOtherCommands: true,
+      ignoredUsers: 'badbot',
+      blockedWords: 'spoiler'
+    }
+  }).tts;
+
+  const cd = { lastGlobalAt: 0, byUser: new Map() };
+
+  // Disabled by default check
+  assert.strictEqual(
+    evaluateTtsMessage({ platform: 'twitch', username: 'a', message: '!tts hi', badges: ['vip'] }, DEFAULT_SETTINGS.tts, cd, 1000).speak,
+    false
+  );
+
+  // Command mode allowed for sub, strips prefix, strips links, formats username
+  const r1 = evaluateTtsMessage(
+    { platform: 'twitch', username: 'alice', displayName: 'Alice', badges: ['sub'], message: '!tts hello https://example.com world' },
+    baseTts,
+    cd,
+    10000
+  );
+  assert.strictEqual(r1.speak, true);
+  assert.strictEqual(r1.mode, 'command');
+  assert.strictEqual(r1.text, 'Alice says hello world');
+
+  // Cooldown blocks same user within 10s
+  const rCd = evaluateTtsMessage(
+    { platform: 'twitch', username: 'alice', displayName: 'Alice', badges: ['sub'], message: '!tts again' },
+    baseTts,
+    cd,
+    15000
+  );
+  assert.strictEqual(rCd.speak, false);
+
+  // Follower permission via isFollower
+  const rFollower = evaluateTtsMessage(
+    { platform: 'tiktok', username: 'fol', displayName: 'Fol', badges: [], isFollower: true, message: '!tts hey!' },
+    baseTts,
+    cd,
+    16000
+  );
+  assert.strictEqual(rFollower.speak, true);
+
+  // Unauthorized command user rejected
+  const rNoRole = evaluateTtsMessage(
+    { platform: 'twitch', username: 'rando', badges: [], message: '!tts nope' },
+    baseTts,
+    cd,
+    17000
+  );
+  assert.strictEqual(rNoRole.speak, false);
+
+  // Disabled platform rejected
+  const rPlat = evaluateTtsMessage(
+    { platform: 'kick', username: 'vipuser', badges: ['vip'], message: '!tts hi' },
+    baseTts,
+    cd,
+    18000
+  );
+  assert.strictEqual(rPlat.speak, false);
+
+  // Auto mode speaks VIP without command, skips other ! commands, and truncates long text
+  const rAuto = evaluateTtsMessage(
+    { platform: 'youtube', username: 'vipyt', displayName: 'VIPYT', badges: ['vip'], message: 'This is a very long automatic message for testing truncation' },
+    baseTts,
+    cd,
+    19000
+  );
+  assert.strictEqual(rAuto.speak, true);
+  assert.strictEqual(rAuto.mode, 'auto');
+  assert.strictEqual(rAuto.text, 'VIPYT says This is a very long automatic messa');
+
+  assert.strictEqual(
+    evaluateTtsMessage({ platform: 'youtube', username: 'vip2', badges: ['vip'], message: '!uptime' }, baseTts, cd, 20000).speak,
+    false
+  );
+
+  // Blocked word & ignored user
+  assert.strictEqual(
+    evaluateTtsMessage({ platform: 'twitch', username: 'vip3', badges: ['vip'], message: 'big SPOILER alert' }, baseTts, cd, 21000).speak,
+    false
+  );
+  assert.strictEqual(
+    evaluateTtsMessage({ platform: 'twitch', username: 'BadBot', badges: ['vip'], message: 'hi' }, baseTts, cd, 22000).speak,
+    false
+  );
 });
 
 console.log(`\nAll ${passed} tests passed.`);
