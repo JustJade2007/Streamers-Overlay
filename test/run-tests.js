@@ -11,6 +11,7 @@ const {
   YouTubeConnector,
   parseYouTubeActions,
   extractLiveStreamsFromHtml,
+  extractLiveVideoFromWatchHtml,
   extractLiveChatContinuation,
   parseViewerCountString,
   parseYouTubeViewersFromMetadata,
@@ -696,6 +697,60 @@ test('Regulars helper matches usernames across configured platforms and resolves
     5000
   );
   assert.strictEqual(ttsRes.speak, true);
+});
+
+test('extractLiveVideoFromWatchHtml ignores comments sort menu and watch header stub, picking liveChatRenderer continuation', () => {
+  const watchInitialData = {
+    contents: {
+      twoColumnWatchNextResults: {
+        results: {
+          results: {
+            contents: [{
+              itemSectionRenderer: {
+                header: [{
+                  commentsHeaderRenderer: {
+                    sortMenu: {
+                      sortFilterSubMenuRenderer: {
+                        subMenuItems: [
+                          { title: 'Top comments', selected: true, continuation: { reloadContinuationData: { continuation: 'COMMENTS_TOP_TOKEN' } } },
+                          { title: 'Newest first', selected: false, continuation: { reloadContinuationData: { continuation: 'COMMENTS_NEWEST_TOKEN' } } }
+                        ]
+                      }
+                    }
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        conversationBar: {
+          liveChatRenderer: {
+            continuations: [{ reloadContinuationData: { continuation: 'REAL_INITIAL_CHAT_TOKEN' } }],
+            header: {
+              liveChatHeaderRenderer: {
+                viewSelector: {
+                  sortFilterSubMenuRenderer: {
+                    subMenuItems: [
+                      { title: 'Top chat', selected: true, continuation: { reloadContinuationData: { continuation: 'WATCH_STUB_TOP' } } },
+                      { title: 'Live chat', selected: false, continuation: { reloadContinuationData: { continuation: 'WATCH_STUB_LIVE' } } }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  assert.strictEqual(extractLiveChatContinuation(watchInitialData.contents.twoColumnWatchNextResults.results), null);
+
+  const html = `<html><head><title>Sample Live Stream - YouTube</title></head><script>"INNERTUBE_API_KEY":"TEST_KEY","INNERTUBE_CLIENT_VERSION":"2.2026","videoId":"ABCD1234567"; var ytInitialData = ${JSON.stringify(watchInitialData)};</script></html>`;
+  const info = extractLiveVideoFromWatchHtml(html);
+  assert.ok(info);
+  assert.strictEqual(info.continuation, 'REAL_INITIAL_CHAT_TOKEN');
+  assert.strictEqual(info.switchedToLiveChat, false);
 });
 
 console.log(`\nAll ${passed} tests passed.`);

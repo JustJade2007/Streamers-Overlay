@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.10] - 2026-12-10
+### Fixed
+- Fixed YouTube live chat polling immediately dropping streams with `HTTP 400 INVALID_ARGUMENT`: scoped `extractLiveChatContinuation` strictly to `liveChatHeaderRenderer` (ignoring page-level comment sort menus) and initialized watch-page streams with `liveChatRenderer.continuations[0]` before switching to the unfiltered `"Live chat"` token on the first `get_live_chat` response.
+
 ## [0.1.9] - 2026-12-10
 ### Fixed
 - Hardened overlay unlock visibility on Windows by bringing unlocked overlay windows to the top (`moveTop()`), invalidating/repainting transparent surfaces on unlock, sending settings on both `ready-to-show` and `did-finish-load`, clamping saved bounds to active displays, and strengthening the unlocked frame visibility.

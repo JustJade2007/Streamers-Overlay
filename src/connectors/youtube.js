@@ -543,28 +543,35 @@ function extractLiveChatContinuation(rootObj) {
   if (!rootObj || typeof rootObj !== 'object') return null;
 
   let foundMenu = null;
-  function walk(node) {
+  function findChatMenu(node, insideChatHeader = false) {
     if (!node || typeof node !== 'object' || foundMenu) return;
     if (Array.isArray(node)) {
-      for (const item of node) walk(item);
+      for (const item of node) findChatMenu(item, insideChatHeader);
       return;
     }
-    if (node.sortFilterSubMenuRenderer && Array.isArray(node.sortFilterSubMenuRenderer.subMenuItems)) {
+
+    if (node.liveChatHeaderRenderer) {
+      findChatMenu(node.liveChatHeaderRenderer, true);
+      return;
+    }
+
+    const inHeader = insideChatHeader || Boolean(node.viewSelector);
+    if (inHeader && node.sortFilterSubMenuRenderer && Array.isArray(node.sortFilterSubMenuRenderer.subMenuItems)) {
       foundMenu = node.sortFilterSubMenuRenderer.subMenuItems;
       return;
     }
+
     for (const val of Object.values(node)) {
-      if (val && typeof val === 'object') walk(val);
+      if (val && typeof val === 'object') findChatMenu(val, insideChatHeader);
     }
   }
 
-  walk(rootObj);
+  findChatMenu(rootObj, Boolean(rootObj.viewSelector || rootObj.overflowMenu));
   if (!Array.isArray(foundMenu) || foundMenu.length === 0) return null;
 
-  let targetItem = foundMenu.find((item) => /live chat|all/i.test(String(item?.title || '')));
-  if (!targetItem && foundMenu.length >= 2) {
-    targetItem = foundMenu[1];
-  }
+  const targetItem = foundMenu.find((item) =>
+    /^(live chat|all chat|all messages)$/i.test(String(item?.title || '').trim())
+  );
   if (!targetItem) return null;
 
   const continuation =
@@ -587,12 +594,13 @@ function extractLiveVideoFromWatchHtml(html, fallbackTitle = '') {
   const apiKeyMatch = source.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
   const versionMatch = source.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
   const initialData = extractYtInitialData(source);
-  const preferredLive = extractLiveChatContinuation(initialData);
+  const lcr = initialData?.contents?.twoColumnWatchNextResults?.conversationBar?.liveChatRenderer || null;
+  const lcrCont = lcr?.continuations?.[0]?.reloadContinuationData?.continuation || '';
   const continuationMatch =
     source.match(/"liveChatRenderer":\{.*?"continuation":"([^"]+)"/) ||
     source.match(/"reloadContinuationData":\{"continuation":"([^"]+)"/);
 
-  const continuation = preferredLive?.continuation || continuationMatch?.[1] || '';
+  const continuation = lcrCont || continuationMatch?.[1] || '';
   if (!apiKeyMatch || !continuation) return null;
 
   const playerResp = extractAssignedJson(source, [
@@ -623,7 +631,7 @@ function extractLiveVideoFromWatchHtml(html, fallbackTitle = '') {
     apiKey: apiKeyMatch[1],
     clientVersion: versionMatch ? versionMatch[1] : '2.20250101.00.00',
     continuation,
-    switchedToLiveChat: Boolean(preferredLive),
+    switchedToLiveChat: false,
     viewers: parseYouTubeViewersFromWatchHtml(source)
   };
 }
