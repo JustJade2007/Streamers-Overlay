@@ -1,0 +1,118 @@
+name: Release Build & Publish
+
+on:
+  push:
+    branches:
+      - release
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'jade-project.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: pwsh
+
+    env:
+      APP_ID: "stream-chat-overlay"
+      EXE_PATH: "dist/StreamChatOverlay.exe"
+      RELEASE_CHANNEL: "stable"
+      PROJECT_CONFIG: "jade-project.json"
+      JADE_ADMIN_REPO: "JustJade2007/Jade-s-Launcher"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Resolve version, tag, and changelog release notes
+        id: meta
+        run: |
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $version = ([string]$pkg.version).Trim().TrimStart('v', 'V')
+
+          $tag = "v$version"
+          $title = "Stream Chat Overlay $tag"
+
+          node scripts/extract-release-notes.js --version $version --out ".release-notes.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "title=$title" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Install dependencies, test, and build Windows portable EXE
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Sign release manifest with Ed25519
+        id: sign
+        env:
+          JADE_SIGNING_PRIVATE_KEY: ${{ secrets.JADE_SIGNING_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:JADE_SIGNING_PRIVATE_KEY)) {
+            Write-Warning "JADE_SIGNING_PRIVATE_KEY secret is not configured; publishing EXE without Ed25519 receipt."
+            "signed=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+
+          gh release download --repo "$env:JADE_ADMIN_REPO" --pattern "JadeAdmin.exe" --dir ".jade-tools"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $signArgs = @(
+            "release", "sign",
+            "--exe", $env:EXE_PATH,
+            "--app-id", $env:APP_ID,
+            "--repo", "${{ github.repository }}",
+            "--version", "${{ steps.meta.outputs.tag }}",
+            "--channel", $env:RELEASE_CHANNEL,
+            "--key", $env:JADE_SIGNING_PRIVATE_KEY,
+            "--out", ".jade-release"
+          )
+          if ($env:PROJECT_CONFIG -and (Test-Path $env:PROJECT_CONFIG)) {
+            $signArgs += @("--project-config", $env:PROJECT_CONFIG)
+          }
+
+          & .\.jade-tools\JadeAdmin.exe @signArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & .\.jade-tools\JadeAdmin.exe release verify --manifest ".jade-release/jade-release.json" --exe $env:EXE_PATH
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.meta.outputs.title }}
+          body_path: .release-notes.md
+          make_latest: true
+          fail_on_unmatched_files: false
+          files: |
+            ${{ env.EXE_PATH }}
+            .jade-release/jade-release.json
+            .jade-release/jade-release.json.sig

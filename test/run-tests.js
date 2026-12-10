@@ -1,7 +1,10 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { extractChangelogSection } = require('../scripts/extract-release-notes');
 const { evaluateTtsMessage } = require('../src/shared/ttsEvaluator');
 const { isRegularUser, resolveMessageHighlight } = require('../src/shared/regularsHelper');
 const { DonatorTracker } = require('../src/core/donatorTracker');
