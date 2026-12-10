@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.6] - 2026-12-10
+### Fixed
+- Fixed YouTube multi-stream discovery on `/streams` to parse YouTube's modern `lockupViewModel` stream cards (in addition to legacy `videoRenderer` and `thumbnailOverlayLiveBadgeRenderer`), ensuring both standard Landscape and Portrait live streams are detected simultaneously.
+
 ## [0.1.5] - 2026-12-10
 ### Added
 - Defaultly-off, customizable **TTS Bot** with **Command Mode** (e.g., `!tts` or custom prefix), **Automatic Mode** (speaks messages automatically for selected roles), per-role permissions (`Everyone`, `Followers`, `Subscribers`, `VIPs`, `Moderators`, `Broadcaster`, `Founders`, `Top Donators`, `Verified`), and per-platform filtering.

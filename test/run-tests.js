@@ -520,4 +520,126 @@ test('TTS evaluator supports command/auto modes, role & platform filters, cooldo
   );
 });
 
+test('extractLiveStreamsFromHtml detects modern lockupViewModel live Landscape and Portrait cards while ignoring VODs and upcoming', () => {
+  const ytInitialData = {
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [{
+          tabRenderer: {
+            content: {
+              richGridRenderer: {
+                contents: [
+                  {
+                    richItemRenderer: {
+                      content: {
+                        lockupViewModel: {
+                          contentId: 'LOCKUP_LAND1',
+                          contentImage: {
+                            thumbnailViewModel: {
+                              overlays: [{
+                                thumbnailBottomOverlayViewModel: {
+                                  badges: [{ thumbnailBadgeViewModel: { text: 'LIVE', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }]
+                                }
+                              }]
+                            }
+                          },
+                          metadata: {
+                            lockupMetadataViewModel: {
+                              title: { content: 'Main Broadcast' },
+                              metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: '1.2K watching' } }] }] } }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        lockupViewModel: {
+                          contentId: 'LOCKUP_PORT2',
+                          contentImage: {
+                            thumbnailViewModel: {
+                              overlays: [{
+                                thumbnailBottomOverlayViewModel: {
+                                  badges: [{ thumbnailBadgeViewModel: { text: 'LIVE', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' } }]
+                                }
+                              }]
+                            }
+                          },
+                          metadata: {
+                            lockupMetadataViewModel: {
+                              title: { content: 'Stream - Portrait' },
+                              metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: '450 watching' } }] }] } }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        lockupViewModel: {
+                          contentId: 'LOCKUP_VOD3',
+                          contentImage: {
+                            thumbnailViewModel: {
+                              overlays: [{
+                                thumbnailBottomOverlayViewModel: {
+                                  badges: [{ thumbnailBadgeViewModel: { text: '2:10:00', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT' } }]
+                                }
+                              }]
+                            }
+                          },
+                          metadata: {
+                            lockupMetadataViewModel: {
+                              title: { content: 'Old VOD' },
+                              metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: '10K' } }, { text: { content: 'Streamed 2d ago' } }] }] } }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    richItemRenderer: {
+                      content: {
+                        lockupViewModel: {
+                          contentId: 'LOCKUP_UPC4',
+                          contentImage: {
+                            thumbnailViewModel: {
+                              overlays: [{
+                                thumbnailBottomOverlayViewModel: {
+                                  badges: [{ thumbnailBadgeViewModel: { text: 'UPCOMING', badgeStyle: 'THUMBNAIL_OVERLAY_BADGE_STYLE_UPCOMING' } }]
+                                }
+                              }]
+                            }
+                          },
+                          metadata: {
+                            lockupMetadataViewModel: {
+                              title: { content: 'Scheduled Portrait' },
+                              metadata: { contentMetadataViewModel: { metadataRows: [] } }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }]
+      }
+    }
+  };
+
+  const html = `<html><script>var ytInitialData = ${JSON.stringify(ytInitialData)};</script></html>`;
+  const streams = extractLiveStreamsFromHtml(html);
+
+  assert.strictEqual(streams.length, 2);
+  assert.deepStrictEqual(streams[0], { videoId: 'LOCKUP_LAND1', title: 'Main Broadcast', isPortrait: false, viewers: 1200 });
+  assert.deepStrictEqual(streams[1], { videoId: 'LOCKUP_PORT2', title: 'Stream - Portrait', isPortrait: true, viewers: 450 });
+});
+
 console.log(`\nAll ${passed} tests passed.`);

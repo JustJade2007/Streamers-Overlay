@@ -321,6 +321,10 @@ function hasLiveIndicator(renderer) {
 
   if (Array.isArray(renderer.thumbnailOverlays)) {
     for (const overlay of renderer.thumbnailOverlays) {
+      if (overlay?.thumbnailOverlayLiveBadgeRenderer) {
+        const style = String(overlay.thumbnailOverlayLiveBadgeRenderer.style || '').toUpperCase();
+        if (style === 'LIVE' || !style) return true;
+      }
       const ts = overlay?.thumbnailOverlayTimeStatusRenderer;
       if (!ts) continue;
       const style = String(ts.style || '').toUpperCase();
@@ -345,6 +349,80 @@ function hasLiveIndicator(renderer) {
   }
 
   return false;
+}
+
+function parseLockupLiveStream(lockup) {
+  if (!lockup || typeof lockup !== 'object') return null;
+
+  const videoId =
+    lockup.contentId ||
+    lockup.rendererContext?.commandContext?.onTap?.innertubeCommand?.watchEndpoint?.videoId ||
+    lockup.rendererContext?.commandContext?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ||
+    '';
+  if (!videoId) return null;
+
+  const overlays = lockup.contentImage?.thumbnailViewModel?.overlays || [];
+  const badges = [];
+  for (const ov of overlays) {
+    if (Array.isArray(ov?.thumbnailBottomOverlayViewModel?.badges)) {
+      badges.push(...ov.thumbnailBottomOverlayViewModel.badges);
+    }
+    if (Array.isArray(ov?.thumbnailOverlayBadgeViewModel?.thumbnailBadges)) {
+      badges.push(...ov.thumbnailOverlayBadgeViewModel.thumbnailBadges);
+    }
+  }
+
+  const metaRows =
+    lockup.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+  const metaParts = [];
+  for (const row of metaRows) {
+    for (const part of row?.metadataParts || []) {
+      const txt = part?.text?.content || runsToText(part?.text);
+      if (txt) metaParts.push(String(txt).trim());
+    }
+  }
+
+  // Reject upcoming / scheduled / past VOD items
+  for (const b of badges) {
+    const vm = b?.thumbnailBadgeViewModel || b;
+    const style = String(vm?.badgeStyle || '').toUpperCase();
+    const text = String(vm?.text || '').trim().toUpperCase();
+    if (style.includes('UPCOMING') || text === 'UPCOMING') return null;
+  }
+  for (const p of metaParts) {
+    if (/\b(scheduled|streamed|ago|premieres)\b/i.test(p)) return null;
+  }
+
+  let isLive = false;
+  for (const b of badges) {
+    const vm = b?.thumbnailBadgeViewModel || b;
+    const style = String(vm?.badgeStyle || '').toUpperCase();
+    const text = String(vm?.text || '').trim().toUpperCase();
+    const iconName = String(vm?.icon?.sources?.[0]?.clientResource?.imageName || '').toUpperCase();
+    if (style === 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE' || iconName === 'LIVE' || text === 'LIVE') {
+      isLive = true;
+      break;
+    }
+  }
+  if (!isLive && metaParts.some((p) => /\bwatching\b/i.test(p))) {
+    isLive = true;
+  }
+  if (!isLive) return null;
+
+  const title =
+    lockup.metadata?.lockupMetadataViewModel?.title?.content ||
+    runsToText(lockup.metadata?.lockupMetadataViewModel?.title) ||
+    '';
+
+  let viewers = 0;
+  for (const p of metaParts) {
+    if (/watching/i.test(p)) {
+      viewers = parseViewerCountString(p);
+      break;
+    }
+  }
+
+  return { videoId, title, viewers };
 }
 
 function extractLiveStreamsFromHtml(html) {
@@ -375,6 +453,13 @@ function extractLiveStreamsFromHtml(html) {
     if (vr && vr.videoId && hasLiveIndicator(vr)) {
       const vc = parseViewerCountString(runsToText(vr.viewCountText) || runsToText(vr.shortViewCountText));
       addStream(vr.videoId, runsToText(vr.title), vc);
+    }
+
+    if (node.lockupViewModel) {
+      const parsed = parseLockupLiveStream(node.lockupViewModel);
+      if (parsed) {
+        addStream(parsed.videoId, parsed.title, parsed.viewers);
+      }
     }
 
     const reel = node.reelItemRenderer;
@@ -939,6 +1024,7 @@ module.exports = {
   buildYouTubeChannelTargets,
   extractYtInitialData,
   extractLiveStreamsFromHtml,
+  parseLockupLiveStream,
   extractLiveVideoFromWatchHtml,
   extractLiveChatContinuation,
   parseViewerCountString,
