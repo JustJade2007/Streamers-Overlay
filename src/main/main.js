@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   app,
@@ -11,11 +12,26 @@ const {
   globalShortcut,
   net,
   nativeImage,
-  screen
+  screen,
+  shell,
+  dialog
 } = require('electron');
 
 const { DEFAULT_SETTINGS, mergeSettings, deepMerge, deepClone } = require('../shared/defaults');
 const { ConnectorManager } = require('../connectors/manager');
+const {
+  APP_ID,
+  APP_NAME,
+  GITHUB_REPO,
+  RELEASE_MANIFEST_FILE,
+  checkForVerifiedUpdate,
+  detectPortableContext,
+  downloadAndVerifyRelease,
+  syncLauncherInstalledRecord,
+  spawnWrappedJadeUpdater,
+  spawnPowerShellDeferredSwap,
+  buildIssueReportUrl
+} = require('./jadeUpdater');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -31,6 +47,7 @@ let alertsWindow = null;
 let viewersWindow = null;
 let tray = null;
 let isQuitting = false;
+let updateInProgress = false;
 let currentSettings = deepClone(DEFAULT_SETTINGS);
 let connectorManager = null;
 let saveBoundsTimers = {};
@@ -416,6 +433,24 @@ function rebuildTrayMenu() {
       label: 'Reconnect All Platforms',
       click: () => connectorManager?.reconnectAll(currentSettings.platforms)
     },
+    { type: 'separator' },
+    {
+      label: 'Check for Updates',
+      click: async () => {
+        const res = await handleManualCheckUpdates();
+        if (res && !res.updating && !res.delegated && res.message) {
+          dialog.showMessageBox({
+            type: res.ok ? 'info' : 'warning',
+            title: APP_NAME,
+            message: res.message
+          }).catch(() => {});
+        }
+      }
+    },
+    {
+      label: 'Report Issue',
+      click: () => handleReportIssue()
+    },
     {
       label: 'Quit',
       click: () => {
@@ -586,10 +621,223 @@ function setupIpc() {
 
   ipcMain.handle('app:get-version', () => app.getVersion());
 
+  ipcMain.handle('updater:check', () => handleManualCheckUpdates());
+
+  ipcMain.handle('updater:report-issue', () => handleReportIssue());
+
   ipcMain.handle('app:quit', () => {
     isQuitting = true;
     app.quit();
   });
+}
+
+function createUpdateProgressWindow(currentVersion, targetVersion) {
+  const win = new BrowserWindow({
+    width: 420,
+    height: 170,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    backgroundColor: '#0d0f17',
+    icon: getAppIcon(),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'updater', 'index.html'));
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show();
+      win.webContents.send('updater:progress', {
+        versionLabel: `v${currentVersion} -> v${targetVersion}`,
+        status: `Downloading verified update v${targetVersion}...`,
+        progress: 0
+      });
+    }
+  });
+  return win;
+}
+
+async function applyVerifiedUpdate(ctx, latestRelease) {
+  if (ctx.hasJadeUpdater && ctx.hasWrappedManifest) {
+    spawnWrappedJadeUpdater(ctx);
+    isQuitting = true;
+    app.exit(0);
+    return { updated: true };
+  }
+
+  let progressWin = null;
+  try {
+    progressWin = createUpdateProgressWindow(app.getVersion(), latestRelease.manifest.version);
+    const stagingDir = path.join(
+      os.tmpdir(),
+      'JadeStaging',
+      `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    );
+
+    await downloadAndVerifyRelease(latestRelease, stagingDir, {
+      fetchFn: net.fetch,
+      onProgress: (p) => {
+        if (progressWin && !progressWin.isDestroyed()) {
+          progressWin.webContents.send('updater:progress', {
+            versionLabel: `v${app.getVersion()} -> v${latestRelease.manifest.version}`,
+            status: `Downloading verified update v${latestRelease.manifest.version} (${Math.round(p * 100)}%)...`,
+            progress: p
+          });
+        }
+      }
+    });
+
+    if (progressWin && !progressWin.isDestroyed()) {
+      progressWin.webContents.send('updater:progress', {
+        versionLabel: `v${app.getVersion()} -> v${latestRelease.manifest.version}`,
+        status: 'Applying verified update and relaunching...',
+        progress: 1
+      });
+    }
+
+    syncLauncherInstalledRecord({
+      appId: APP_ID,
+      appDir: ctx.appDir,
+      version: latestRelease.manifest.version,
+      sha256: latestRelease.manifest.sha256
+    });
+
+    const updateReceipts = fs.existsSync(path.join(ctx.appDir, RELEASE_MANIFEST_FILE));
+    spawnPowerShellDeferredSwap({
+      stagingDir,
+      appDir: ctx.appDir,
+      exePath: ctx.exePath,
+      executableName: latestRelease.manifest.executableName,
+      waitPid: process.pid,
+      updateReceipts
+    });
+
+    if (progressWin && !progressWin.isDestroyed()) {
+      progressWin.close();
+    }
+    isQuitting = true;
+    app.exit(0);
+    return { updated: true };
+  } catch (err) {
+    if (progressWin && !progressWin.isDestroyed()) {
+      progressWin.close();
+    }
+    throw err;
+  }
+}
+
+async function runAutomaticUpdateIfExpired() {
+  if (updateInProgress) return { updated: false };
+  updateInProgress = true;
+  try {
+    const ctx = detectPortableContext();
+    if (!ctx.isPortable) {
+      return { updated: false, reason: 'not-portable' };
+    }
+
+    const check = await checkForVerifiedUpdate({
+      currentVersion: app.getVersion(),
+      timeoutMs: 2500,
+      fetchFn: net.fetch
+    });
+
+    if (!check.updateAvailable || !check.latestRelease) {
+      return { updated: false };
+    }
+
+    return await applyVerifiedUpdate(ctx, check.latestRelease);
+  } catch (err) {
+    console.warn('Automatic startup update check failed:', err.message);
+    return { updated: false, error: err.message };
+  } finally {
+    updateInProgress = false;
+  }
+}
+
+async function handleManualCheckUpdates() {
+  if (updateInProgress) {
+    return { ok: false, message: 'Update check already in progress.' };
+  }
+
+  updateInProgress = true;
+  try {
+    const ctx = detectPortableContext();
+    if (ctx.isPortable && ctx.hasJadeUpdater && ctx.hasWrappedManifest) {
+      spawnWrappedJadeUpdater(ctx, ['--check']);
+      return { ok: true, delegated: true, message: 'Opened Jade Updater.' };
+    }
+
+    const check = await checkForVerifiedUpdate({
+      currentVersion: app.getVersion(),
+      timeoutMs: 8000,
+      fetchFn: net.fetch
+    });
+
+    if (!check.success) {
+      return {
+        ok: false,
+        message: 'Could not check for updates (offline or GitHub unavailable).'
+      };
+    }
+
+    if (!check.updateAvailable || !check.latestRelease) {
+      return {
+        ok: true,
+        updateAvailable: false,
+        message: `Up to date (v${app.getVersion()}).`
+      };
+    }
+
+    if (ctx.isPortable) {
+      await applyVerifiedUpdate(ctx, check.latestRelease);
+      return {
+        ok: true,
+        updating: true,
+        message: `Updating to v${check.latestRelease.manifest.version}...`
+      };
+    }
+
+    await shell.openExternal(check.latestRelease.release.htmlUrl);
+    return {
+      ok: true,
+      updateAvailable: true,
+      message: `v${check.latestRelease.manifest.version} available on GitHub.`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Update failed: ${err.message}`
+    };
+  } finally {
+    updateInProgress = false;
+  }
+}
+
+async function handleReportIssue() {
+  try {
+    const ctx = detectPortableContext();
+    if (ctx.hasJadeUpdater) {
+      spawnWrappedJadeUpdater(ctx, [
+        '--report-issue',
+        '--repo', GITHUB_REPO,
+        '--app', APP_NAME,
+        '--version', app.getVersion()
+      ]);
+      return { ok: true };
+    }
+
+    await shell.openExternal(buildIssueReportUrl({ version: app.getVersion() }));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 }
 
 app.on('second-instance', (_event, _argv, _cwd, additionalData) => {
@@ -637,19 +885,23 @@ function startApp() {
   connectorManager.applyPlatformSettings(currentSettings.platforms);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (hasInstanceLock) {
+    const updateRes = await runAutomaticUpdateIfExpired();
+    if (updateRes.updated) return;
     startApp();
     return;
   }
 
   // Wait briefly in case a different-version instance just exited to hand over the lock
-  setTimeout(() => {
+  setTimeout(async () => {
     hasInstanceLock = app.requestSingleInstanceLock({ version: app.getVersion() });
     if (!hasInstanceLock) {
       app.quit();
       return;
     }
+    const updateRes = await runAutomaticUpdateIfExpired();
+    if (updateRes.updated) return;
     startApp();
   }, 600);
 });

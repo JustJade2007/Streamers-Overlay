@@ -1,0 +1,16 @@
+﻿{
+  "schemaVersion": 1,
+  "appId": "stream-chat-overlay",
+  "appName": "Stream Chat Overlay",
+  "repo": "JustJade2007/Streamers-Overlay",
+  "executableName": "StreamChatOverlay.exe",
+  "channel": "stable",
+  "checkMode": "preLaunch",
+  "verifyLocalExe": true,
+  "autoUpdate": true,
+  "catalogUrl": "https://justjade.cc/launcher/catalog.json",
+  "websiteUrl": "https://justjade.cc",
+  "preserveProtectedOnUninstall": false,
+  "protectedPaths": [],
+  "managedFiles": []
+}

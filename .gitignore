@@ -20,6 +20,11 @@ settings.json
 *.crt
 *.p12
 *.pfx
+*.priv
+.keys/
+.jade-tools/
+.jade-release/
+.jade-backup/
 
 # OS & editor files
 .DS_Store

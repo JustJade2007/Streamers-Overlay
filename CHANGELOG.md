@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11] - 2026-12-10
+### Added
+- **Just Jade Release Certification & Signing**: Added `jade-project.json` (`stream-chat-overlay`), `.github/workflows/jade-release-sign.yml`, and `scripts/sign-and-wrap.ps1` (`npm run sign`) to sign `StreamChatOverlay.exe` with Ed25519 (`jade-release.json` + `.sig`) and package a verified `dist\standalone\` bundle with `JadeUpdater.exe` (`autoUpdate: true`, `checkMode: preLaunch`, `verifyLocalExe: true`).
+- **Automatic Startup Ed25519 Self-Updater**: Added `src/main/jadeUpdater.js` and a dark-themed update progress window (`src/renderer/updater/`) so opening `StreamChatOverlay.exe` checks `JustJade2007/Streamers-Overlay` GitHub Releases on launch, verifies Ed25519 signatures and SHA-256 checksums, swaps and relaunches automatically if a newer signed version is available (or delegates to `JadeUpdater.exe` when wrapped), and keeps any Just Jade Launcher `installed.json` record in sync.
+- **In-App Update & Issue Controls**: Added **Check Updates** and **Report Issue** buttons in the Settings sidebar footer and system tray menu.
+- Updated `Launch-StreamChatOverlay.bat` to launch `dist\standalone\JadeUpdater.exe` when available, falling back to `dist\StreamChatOverlay.exe` or `npm start`.
+
 ## [0.1.10] - 2026-12-10
 ### Fixed
 - Fixed YouTube live chat polling immediately dropping streams with `HTTP 400 INVALID_ARGUMENT`: scoped `extractLiveChatContinuation` strictly to `liveChatHeaderRenderer` (ignoring page-level comment sort menus) and initialized watch-page streams with `liveChatRenderer.continuations[0]` before switching to the unfiltered `"Live chat"` token on the first `get_live_chat` response.

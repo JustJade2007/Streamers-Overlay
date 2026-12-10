@@ -729,6 +729,26 @@
       window.overlayAPI.quitApp();
     });
 
+    const checkUpdatesBtn = document.getElementById('btn-check-updates');
+    const updateStatusEl = document.getElementById('update-status');
+    checkUpdatesBtn.addEventListener('click', async () => {
+      checkUpdatesBtn.disabled = true;
+      updateStatusEl.hidden = false;
+      updateStatusEl.textContent = 'Checking for updates...';
+      try {
+        const res = await window.overlayAPI.checkForUpdates();
+        updateStatusEl.textContent = res?.message || 'Update check complete.';
+      } catch (err) {
+        updateStatusEl.textContent = err?.message || 'Unable to check for updates.';
+      } finally {
+        checkUpdatesBtn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-report-issue').addEventListener('click', () => {
+      window.overlayAPI.reportIssue();
+    });
+
     document.getElementById('btn-reconnect-all').addEventListener('click', () => {
       window.overlayAPI.reconnectAll();
     });

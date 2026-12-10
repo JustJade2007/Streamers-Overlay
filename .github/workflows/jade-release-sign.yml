@@ -1,0 +1,68 @@
+name: Sign and Publish Just Jade Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    runs-on: windows-latest
+
+    env:
+      APP_ID: "stream-chat-overlay"
+      EXE_PATH: "dist/StreamChatOverlay.exe"
+      RELEASE_CHANNEL: "stable"
+      PROJECT_CONFIG: "jade-project.json"
+      JADE_ADMIN_REPO: "JustJade2007/Jade-s-Launcher"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies, test, and build Windows portable EXE
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Download JadeAdmin CLI
+        run: |
+          gh release download --repo "$env:JADE_ADMIN_REPO" --pattern "JadeAdmin.exe" --dir ".jade-tools"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign release manifest with Ed25519
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $signArgs = @(
+            "release", "sign",
+            "--exe", $env:EXE_PATH,
+            "--app-id", $env:APP_ID,
+            "--repo", "${{ github.repository }}",
+            "--version", $tag,
+            "--channel", $env:RELEASE_CHANNEL,
+            "--key", "${{ secrets.JADE_SIGNING_PRIVATE_KEY }}",
+            "--out", ".jade-release"
+          )
+          if ($env:PROJECT_CONFIG -and (Test-Path $env:PROJECT_CONFIG)) {
+            $signArgs += @("--project-config", $env:PROJECT_CONFIG)
+          }
+          & .\.jade-tools\JadeAdmin.exe @signArgs
+          & .\.jade-tools\JadeAdmin.exe release verify --manifest ".jade-release/jade-release.json" --exe $env:EXE_PATH
+
+      - name: Upload EXE and signed receipt to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.EXE_PATH }}
+            .jade-release/*

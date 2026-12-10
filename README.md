@@ -17,20 +17,35 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 
 ## Running the App
 
-- **Portable Executable**: Run `dist\StreamChatOverlay.exe` (or double-click `Launch-StreamChatOverlay.bat`).
+- **Standalone Auto-Updating Bundle (Recommended)**: Run `dist\standalone\JadeUpdater.exe` (or double-click `Launch-StreamChatOverlay.bat`). On launch, `JadeUpdater.exe` verifies local Ed25519 manifests and executable SHA-256, automatically installs newer signed GitHub releases, and supports rollback and GitHub issue reporting.
+- **Portable Executable**: Run `dist\StreamChatOverlay.exe` directly. On startup, the executable checks GitHub Releases for newer Ed25519-signed releases, verifies the SHA-256 digest of the downloaded binary, updates itself, and relaunches automatically (you can also trigger checks or report issues from the Settings sidebar or system tray).
 - **From Source**:
   ```bash
   npm install
   npm start
   ```
 
-## Building the Windows Executable
+## Building, Signing & Packaging
 
 ```bash
 npm run build
 ```
 
 This generates `dist\StreamChatOverlay.exe`.
+
+To sign the release manifest and generate the wrapped `JadeUpdater.exe` bundle (`dist\standalone\`) locally using Just Jade Launcher:
+
+```bash
+npm run sign
+```
+
+Or specify custom paths:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\sign-and-wrap.ps1 -LauncherDir "path\to\Jade's Launcher" -KeyPath "path\to\ed25519.priv"
+```
+
+Release signing configuration lives in `jade-project.json` (app ID `stream-chat-overlay`), and `.github/workflows/jade-release-sign.yml` automatically signs and publishes `StreamChatOverlay.exe`, `jade-release.json`, and `jade-release.json.sig` whenever a `v*` tag is pushed.
 
 ## Running Tests
 

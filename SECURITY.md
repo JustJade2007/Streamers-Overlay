@@ -6,6 +6,7 @@
 - **Process Isolation**: Electron renderer windows run with `contextIsolation: true` and `nodeIntegration: false`, exposing only a minimal typed IPC bridge in `src/main/preload.js`.
 - **XSS Prevention**: Incoming chat usernames, messages, and alert details are rendered strictly via `textContent` rather than raw HTML interpolation.
 - **Local Configuration**: User preferences and custom uploaded assets are stored locally in the OS application data directory (`settings.json`) and excluded from version control.
+- **Cryptographic Release & Auto-Update Verification**: Built-in startup updates (`src/main/jadeUpdater.js`) and `JadeUpdater.exe` verify detached **Ed25519** signatures (`jade-release.json.sig` and `app.jade.json.sig`) against the embedded publisher public key, enforce **SHA-256** binary digest matching before applying updates, validate cross-app binding (`appId`, `repo`, `executableName`, safe `.exe` filenames), enforce SemVer anti-downgrade ordering, and restrict downloads to HTTPS URLs. Private signing keys (`*.priv`, `.keys/`) are never committed to source control.
 
 ## Reporting a Vulnerability
 
