@@ -4,9 +4,9 @@
   pointer-events: none;
   z-index: 9999;
   display: none;
-  border: 2px dashed rgba(124, 92, 255, 0.85);
+  border: 2px dashed rgba(124, 92, 255, 0.95);
   border-radius: 12px;
-  background: rgba(12, 14, 24, 0.18);
+  background: rgba(16, 18, 30, 0.32);
   box-sizing: border-box;
 }
 

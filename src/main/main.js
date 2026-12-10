@@ -10,7 +10,8 @@ const {
   Menu,
   globalShortcut,
   net,
-  nativeImage
+  nativeImage,
+  screen
 } = require('electron');
 
 const { DEFAULT_SETTINGS, mergeSettings, deepMerge, deepClone } = require('../shared/defaults');
@@ -77,6 +78,32 @@ function getAppIcon() {
   return undefined;
 }
 
+function clampBoundsToDisplays(bounds, minW = 220, minH = 140) {
+  const raw = bounds || { x: 40, y: 100, width: 420, height: 400 };
+  const width = Math.max(minW, Math.round(Number(raw.width) || 420));
+  const height = Math.max(minH, Math.round(Number(raw.height) || 260));
+  let x = Math.round(Number(raw.x) || 40);
+  let y = Math.round(Number(raw.y) || 100);
+
+  try {
+    const displays = screen.getAllDisplays();
+    if (displays.length > 0) {
+      const visibleOnAny = displays.some((d) => {
+        const wa = d.workArea;
+        return x + width > wa.x + 40 && x < wa.x + wa.width - 40 &&
+               y + height > wa.y + 40 && y < wa.y + wa.height - 40;
+      });
+      if (!visibleOnAny) {
+        const primary = screen.getPrimaryDisplay().workArea;
+        x = primary.x + 40;
+        y = primary.y + 80;
+      }
+    }
+  } catch (_) {}
+
+  return { x, y, width, height };
+}
+
 function applyOverlayWindowState(win, overlayConfig) {
   if (!win || win.isDestroyed() || !overlayConfig) return;
 
@@ -94,18 +121,22 @@ function applyOverlayWindowState(win, overlayConfig) {
     if (win.isFocused()) win.blur();
   } else {
     win.setIgnoreMouseEvents(false);
+    if (overlayConfig.enabled) {
+      win.moveTop();
+      win.webContents.invalidate();
+    }
   }
 }
 
 function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
-  const bounds = overlayConfig.bounds || { x: 40, y: 100, width: 420, height: 400 };
   const minW = kind === 'viewersOverlay' ? 160 : 220;
   const minH = kind === 'viewersOverlay' ? 56 : 140;
+  const bounds = clampBoundsToDisplays(overlayConfig.bounds, minW, minH);
   const win = new BrowserWindow({
-    x: Math.round(bounds.x),
-    y: Math.round(bounds.y),
-    width: Math.max(minW, Math.round(bounds.width)),
-    height: Math.max(minH, Math.round(bounds.height)),
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: minW,
     minHeight: minH,
     transparent: true,
@@ -138,6 +169,11 @@ function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
   win.loadFile(path.join(__dirname, '..', 'renderer', htmlRelativePath));
 
   win.once('ready-to-show', () => {
+    applyOverlayWindowState(win, currentSettings[kind]);
+    win.webContents.send('settings:changed', currentSettings);
+  });
+
+  win.webContents.on('did-finish-load', () => {
     applyOverlayWindowState(win, currentSettings[kind]);
     win.webContents.send('settings:changed', currentSettings);
   });

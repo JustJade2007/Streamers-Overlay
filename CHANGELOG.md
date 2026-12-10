@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.9] - 2026-12-10
+### Fixed
+- Hardened overlay unlock visibility on Windows by bringing unlocked overlay windows to the top (`moveTop()`), invalidating/repainting transparent surfaces on unlock, sending settings on both `ready-to-show` and `did-finish-load`, clamping saved bounds to active displays, and strengthening the unlocked frame visibility.
+
 ## [0.1.8] - 2026-12-10
 ### Fixed
 - Consolidated portable Windows executable output to a single up-to-date `dist\StreamChatOverlay.exe` so stale versioned `.exe` files are not left behind.
