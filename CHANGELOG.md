@@ -6,6 +6,7 @@
 - **Automatic Startup Ed25519 Self-Updater**: Added `src/main/jadeUpdater.js` and a dark-themed update progress window (`src/renderer/updater/`) so opening `StreamChatOverlay.exe` checks `JustJade2007/Streamers-Overlay` GitHub Releases on launch, verifies Ed25519 signatures and SHA-256 checksums, swaps and relaunches automatically if a newer signed version is available (or delegates to `JadeUpdater.exe` when wrapped), and keeps any Just Jade Launcher `installed.json` record in sync.
 - **In-App Update & Issue Controls**: Added **Check Updates** and **Report Issue** buttons in the Settings sidebar footer and system tray menu.
 - Updated `Launch-StreamChatOverlay.bat` to launch `dist\standalone\JadeUpdater.exe` when available, falling back to `dist\StreamChatOverlay.exe` or `npm start`.
+- Added Chat Overlay, Alerts Window, and Viewer Count Overlay example screenshots in `README.md` (`docs/examples/`).
 
 ## [0.1.10] - 2026-12-10
 ### Fixed

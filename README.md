@@ -2,6 +2,20 @@
 
 A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouTube, and TikTok** live chat and stream event alerts.
 
+## Examples
+
+### Chat Overlay
+
+![Chat Overlay Example](docs/examples/chat-overlay.png)
+
+### Alerts Window
+
+![Alerts Window Example](docs/examples/alerts-overlay.png)
+
+### Viewer Count Overlay
+
+![Viewer Count Overlay Example](docs/examples/viewer-count-overlay.png)
+
 ## Features
 
 - **Keyless Multi-Platform Chat**: Connect using only your channel usernames or handles—no OAuth tokens, client secrets, or API keys required. YouTube automatically checks and polls multiple concurrent live streams on a channel (e.g., dual Landscape + Portrait streams) with low-latency Live Chat polling (`0.5s`–`5.0s`, `1.0s` default) and displays a customizable phone icon next to names from streams titled `"Portrait"`.
