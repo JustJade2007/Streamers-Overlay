@@ -1,7 +1,10 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { extractChangelogSection } = require('../scripts/extract-release-notes');
 const { evaluateTtsMessage } = require('../src/shared/ttsEvaluator');
 const { isRegularUser, resolveMessageHighlight } = require('../src/shared/regularsHelper');
 const { DonatorTracker } = require('../src/core/donatorTracker');
@@ -751,6 +754,42 @@ test('extractLiveVideoFromWatchHtml ignores comments sort menu and watch header 
   assert.ok(info);
   assert.strictEqual(info.continuation, 'REAL_INITIAL_CHAT_TOKEN');
   assert.strictEqual(info.switchedToLiveChat, false);
+});
+
+test('extractChangelogSection parses exact version, handles v-prefix and CRLF, and falls back cleanly', () => {
+  const sample = [
+    '# Changelog',
+    '',
+    '## [0.2.0] - 2026-12-11',
+    '### Added',
+    '- Newer feature',
+    '',
+    '## [0.1.11] - 2026-12-10',
+    '### Fixed',
+    '- Bug fix A',
+    '- Bug fix B',
+    '',
+    '## [0.1.10] - 2026-12-10',
+    '### Fixed',
+    '- Older fix'
+  ].join('\r\n');
+
+  const exact = extractChangelogSection(sample, '0.1.11');
+  assert.strictEqual(exact, '### Fixed\n- Bug fix A\n- Bug fix B');
+
+  const prefixed = extractChangelogSection(sample, 'v0.1.10');
+  assert.strictEqual(prefixed, '### Fixed\n- Older fix');
+
+  const fallback = extractChangelogSection(sample, '9.9.9');
+  assert.strictEqual(fallback, '### Added\n- Newer feature');
+
+  const emptyFallback = extractChangelogSection('', '1.2.3');
+  assert.strictEqual(emptyFallback, 'Release v1.2.3.');
+
+  const realChangelog = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const realNotes = extractChangelogSection(realChangelog, pkg.version);
+  assert.ok(realNotes.length > 0 && realNotes.includes('### Added'));
 });
 
 console.log(`\nAll ${passed} tests passed.`);

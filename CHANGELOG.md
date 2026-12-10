@@ -1,6 +1,9 @@
 # Changelog
 
 ## [0.1.10] - 2026-12-10
+### Added
+- Added `.github/workflows/release.yml` and `scripts/extract-release-notes.js` for automated zero-AI GitHub Releases on pushes and pull request merges to the `release` branch (building `StreamChatOverlay.exe`, extracting release notes from `CHANGELOG.md`, and tagging/titling releases with the package version).
+
 ### Fixed
 - Fixed YouTube live chat polling immediately dropping streams with `HTTP 400 INVALID_ARGUMENT`: scoped `extractLiveChatContinuation` strictly to `liveChatHeaderRenderer` (ignoring page-level comment sort menus) and initialized watch-page streams with `liveChatRenderer.continuations[0]` before switching to the unfiltered `"Live chat"` token on the first `get_live_chat` response.
 
