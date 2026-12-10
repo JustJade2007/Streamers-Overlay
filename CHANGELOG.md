@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] - 2026-12-10
+### Fixed
+- Eliminated the native white Windows title bar on transparent, frameless Chat and Alerts overlay windows by upgrading Electron to `^38.8.6`, disabling `thickFrame`, `roundedCorners`, `minimizable`, and `maximizable`, forcing `#00000000` transparent background, removing window menus, and removing runtime `setFocusable()` toggles.
+- Updated `Launch-StreamChatOverlay.bat` to launch `StreamChatOverlay-0.1.1.exe` (or the latest packaged executable).
+
 ## [0.1.0] - 2026-12-10
 ### Added
 - Keyless multi-platform connectors for Twitch (anonymous IRC WebSocket), Kick (channel lookup + Pusher WebSocket), YouTube (Innertube live chat polling), and TikTok (`tiktok-live-connector`).

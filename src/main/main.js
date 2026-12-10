@@ -91,10 +91,9 @@ function applyOverlayWindowState(win, overlayConfig) {
 
   if (overlayConfig.locked) {
     win.setIgnoreMouseEvents(true, { forward: true });
-    win.setFocusable(false);
+    if (win.isFocused()) win.blur();
   } else {
     win.setIgnoreMouseEvents(false);
-    win.setFocusable(true);
   }
 }
 
@@ -109,11 +108,17 @@ function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
     minHeight: 140,
     transparent: true,
     frame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
+    thickFrame: false,
+    roundedCorners: false,
+    backgroundColor: '#00000000',
     hasShadow: false,
     resizable: false,
-    focusable: !overlayConfig.locked,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    autoHideMenuBar: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
     show: false,
     icon: getAppIcon(),
     webPreferences: {
@@ -124,6 +129,8 @@ function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
     }
   });
 
+  win.removeMenu();
+  win.setMenuBarVisibility(false);
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.loadFile(path.join(__dirname, '..', 'renderer', htmlRelativePath));
