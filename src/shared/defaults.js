@@ -80,6 +80,12 @@ const DEFAULT_ICONS = {
     category: 'badge',
     defaultColor: '#38bdf8',
     svg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h8V5H8zm4 14a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 0 0 12 19z"/></svg>'
+  },
+  regular: {
+    label: 'Regular',
+    category: 'badge',
+    defaultColor: '#14b8a6',
+    svg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l7 3v6c0 5-3 9.4-7 11-4-1.6-7-6-7-11V5l7-3zm0 5.4c-.9-.9-2.4-.9-3.3 0-.9.9-.9 2.4 0 3.3L12 14l3.3-3.3c.9-.9.9-2.4 0-3.3-.9-.9-2.4-.9-3.3 0z"/></svg>'
   }
 };
 
@@ -187,6 +193,7 @@ const DEFAULT_SETTINGS = {
       broadcaster: true,
       founder: true,
       top_donator: true,
+      regular: true,
       verified: false
     },
     autoEnabled: false,
@@ -199,6 +206,7 @@ const DEFAULT_SETTINGS = {
       broadcaster: false,
       founder: true,
       top_donator: true,
+      regular: false,
       verified: false
     },
     voiceName: '',
@@ -215,6 +223,15 @@ const DEFAULT_SETTINGS = {
     ignoreOtherCommands: true,
     ignoredUsers: '',
     blockedWords: ''
+  },
+  regulars: {
+    entries: [],
+    highlightEnabled: true,
+    highlightColor: '#14b8a6',
+    highlightOpacity: 0.24,
+    vipHighlightEnabled: false,
+    vipHighlightColor: '#ec4899',
+    vipHighlightOpacity: 0.24
   }
 };
 
@@ -236,7 +253,7 @@ function deepMerge(target, source) {
     if (isPlainObject(srcVal) && isPlainObject(tgtVal)) {
       result[key] = deepMerge(tgtVal, srcVal);
     } else if (srcVal !== undefined) {
-      result[key] = isPlainObject(srcVal) ? deepClone(srcVal) : srcVal;
+      result[key] = (isPlainObject(srcVal) || Array.isArray(srcVal)) ? deepClone(srcVal) : srcVal;
     }
   }
   return result;

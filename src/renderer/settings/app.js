@@ -43,6 +43,7 @@
     { id: 'broadcaster', label: 'Broadcaster' },
     { id: 'founder', label: 'Founders' },
     { id: 'top_donator', label: 'Top Donators' },
+    { id: 'regular', label: 'Regulars' },
     { id: 'verified', label: 'Verified' }
   ];
 
@@ -545,6 +546,88 @@
 
     renderTtsRoleCheckboxes('tts-command-roles', 'commandRoles', t.commandRoles || {});
     renderTtsRoleCheckboxes('tts-auto-roles', 'autoRoles', t.autoRoles || {});
+
+    // Regulars & VIP highlights
+    const reg = settings.regulars || {};
+    document.getElementById('regulars-highlight-enabled').checked = reg.highlightEnabled !== false;
+    document.getElementById('regulars-highlight-color').value = reg.highlightColor || '#14b8a6';
+    document.getElementById('regulars-highlight-opacity').value = reg.highlightOpacity ?? 0.24;
+    document.getElementById('val-regulars-hl-opacity').textContent = `${Math.round((reg.highlightOpacity ?? 0.24) * 100)}%`;
+
+    document.getElementById('vip-highlight-enabled').checked = Boolean(reg.vipHighlightEnabled);
+    document.getElementById('vip-highlight-color').value = reg.vipHighlightColor || '#ec4899';
+    document.getElementById('vip-highlight-opacity').value = reg.vipHighlightOpacity ?? 0.24;
+    document.getElementById('val-vip-hl-opacity').textContent = `${Math.round((reg.vipHighlightOpacity ?? 0.24) * 100)}%`;
+  }
+
+  function renderRegularsList() {
+    const listEl = document.getElementById('regulars-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    const entries = settings.regulars?.entries || [];
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No regulars added yet.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const platformLabels = [
+      { id: 'twitch', label: 'Twitch' },
+      { id: 'kick', label: 'Kick' },
+      { id: 'youtube', label: 'YouTube' },
+      { id: 'tiktok', label: 'TikTok' }
+    ];
+
+    entries.forEach((entry, index) => {
+      const row = document.createElement('div');
+      row.className = 'regular-row';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'regular-name';
+      nameEl.textContent = entry.username;
+      row.appendChild(nameEl);
+
+      const platsWrap = document.createElement('div');
+      platsWrap.className = 'regular-platforms';
+
+      for (const p of platformLabels) {
+        const active = Array.isArray(entry.platforms) && entry.platforms.includes(p.id);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = active ? 'plat-toggle-chip active' : 'plat-toggle-chip';
+        chip.textContent = p.label;
+        chip.addEventListener('click', () => {
+          const nextEntries = (settings.regulars?.entries || []).map((item, idx) => {
+            if (idx !== index) return item;
+            const current = new Set(item.platforms || []);
+            if (current.has(p.id)) {
+              if (current.size > 1) current.delete(p.id);
+            } else {
+              current.add(p.id);
+            }
+            return { ...item, platforms: Array.from(current) };
+          });
+          patchSettings({ regulars: { entries: nextEntries } });
+        });
+        platsWrap.appendChild(chip);
+      }
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-ghost btn-sm';
+      removeBtn.textContent = 'Remove';
+      removeBtn.addEventListener('click', () => {
+        const nextEntries = (settings.regulars?.entries || []).filter((_, idx) => idx !== index);
+        patchSettings({ regulars: { entries: nextEntries } });
+      });
+
+      row.appendChild(platsWrap);
+      row.appendChild(removeBtn);
+      listEl.appendChild(row);
+    });
   }
 
   function populateTtsVoices() {
@@ -806,6 +889,52 @@
     bindValue('tts-command-prefix', 'change', (v) => ({ tts: { commandPrefix: v.trim() || '!tts' } }));
     bindCheckbox('tts-auto-enabled', (v) => ({ tts: { autoEnabled: v } }));
     bindCheckbox('tts-ignore-other-cmds', (v) => ({ tts: { ignoreOtherCommands: v } }));
+
+    // Regulars & VIP highlights
+    bindCheckbox('regulars-highlight-enabled', (v) => ({ regulars: { highlightEnabled: v } }));
+    bindValue('regulars-highlight-color', 'change', (v) => ({ regulars: { highlightColor: v } }));
+    bindValue('regulars-highlight-opacity', 'input', (v) => ({ regulars: { highlightOpacity: Number(v) } }));
+
+    bindCheckbox('vip-highlight-enabled', (v) => ({ regulars: { vipHighlightEnabled: v } }));
+    bindValue('vip-highlight-color', 'change', (v) => ({ regulars: { vipHighlightColor: v } }));
+    bindValue('vip-highlight-opacity', 'input', (v) => ({ regulars: { vipHighlightOpacity: Number(v) } }));
+
+    const addRegularFromForm = () => {
+      const input = document.getElementById('regular-username-input');
+      const username = String(input.value || '').trim().replace(/^@+/, '');
+      if (!username) return;
+
+      const platforms = ['twitch', 'kick', 'youtube', 'tiktok'].filter(
+        (p) => document.getElementById(`regular-plat-${p}`)?.checked
+      );
+      if (platforms.length === 0) {
+        alert('Select at least one platform for this regular.');
+        return;
+      }
+
+      const existing = [...(settings.regulars?.entries || [])];
+      const norm = window.RegularsHelper.normalizeUsername(username);
+      const matchIdx = existing.findIndex((e) => window.RegularsHelper.normalizeUsername(e.username) === norm);
+
+      if (matchIdx !== -1) {
+        const mergedPlats = Array.from(new Set([...(existing[matchIdx].platforms || []), ...platforms]));
+        existing[matchIdx] = { ...existing[matchIdx], username, platforms: mergedPlats };
+      } else {
+        existing.push({
+          id: `reg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          username,
+          platforms
+        });
+      }
+
+      input.value = '';
+      patchSettings({ regulars: { entries: existing } });
+    };
+
+    document.getElementById('btn-add-regular').addEventListener('click', addRegularFromForm);
+    document.getElementById('regular-username-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') addRegularFromForm();
+    });
   }
 
   async function init() {
@@ -840,15 +969,20 @@
     renderLeaderboard();
     renderLogs();
     renderViewersReadout();
+    renderRegularsList();
 
     window.overlayAPI.onSettingsChanged((next) => {
       const iconsChanged = JSON.stringify(next.icons) !== JSON.stringify(settings.icons);
       const eventsChanged = JSON.stringify(next.alertsOverlay?.events) !== JSON.stringify(settings.alertsOverlay?.events);
       const platformsChanged = JSON.stringify(next.platforms) !== JSON.stringify(settings.platforms);
+      const regularsChanged = JSON.stringify(next.regulars?.entries) !== JSON.stringify(settings.regulars?.entries);
       settings = next;
       syncFormValues();
       if (platformsChanged) {
         renderViewersReadout();
+      }
+      if (regularsChanged) {
+        renderRegularsList();
       }
       if (iconsChanged) {
         renderPlatforms();

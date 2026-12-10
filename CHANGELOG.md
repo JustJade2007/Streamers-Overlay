@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.7] - 2026-12-10
+### Added
+- **Regulars** category allowing manual username entries scoped to one or multiple platforms (`Twitch`, `Kick`, `YouTube`, `TikTok`), granting Regulars a customizable `Regular` badge icon and message highlight in chat (plus TTS `Regulars` role support).
+- Independent **VIP Message Highlight** toggle, color picker, and opacity slider separate from Regulars highlights.
+
 ## [0.1.6] - 2026-12-10
 ### Fixed
 - Fixed YouTube multi-stream discovery on `/streams` to parse YouTube's modern `lockupViewModel` stream cards (in addition to legacy `videoRenderer` and `thumbnailOverlayLiveBadgeRenderer`), ensuring both standard Landscape and Portrait live streams are detected simultaneously.

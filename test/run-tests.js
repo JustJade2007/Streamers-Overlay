@@ -3,6 +3,7 @@
 const assert = require('assert');
 const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
 const { evaluateTtsMessage } = require('../src/shared/ttsEvaluator');
+const { isRegularUser, resolveMessageHighlight } = require('../src/shared/regularsHelper');
 const { DonatorTracker } = require('../src/core/donatorTracker');
 const { parseIrcLine, handleIrcMessage, parseTwitchGqlViewers } = require('../src/connectors/twitch');
 const { parseKickPusherFrame, parseKickChannelViewers } = require('../src/connectors/kick');
@@ -36,6 +37,10 @@ test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
   assert.strictEqual(DEFAULT_SETTINGS.tts.enabled, false);
   assert.strictEqual(DEFAULT_SETTINGS.tts.ignoredUsers, '');
   assert.strictEqual(DEFAULT_SETTINGS.tts.blockedWords, '');
+  assert.ok(DEFAULT_ICONS.regular);
+  assert.deepStrictEqual(DEFAULT_SETTINGS.regulars.entries, []);
+  assert.strictEqual(DEFAULT_SETTINGS.regulars.highlightEnabled, true);
+  assert.strictEqual(DEFAULT_SETTINGS.regulars.vipHighlightEnabled, false);
 });
 
 test('mergeSettings preserves defaults when given partial overrides', () => {
@@ -640,6 +645,57 @@ test('extractLiveStreamsFromHtml detects modern lockupViewModel live Landscape a
   assert.strictEqual(streams.length, 2);
   assert.deepStrictEqual(streams[0], { videoId: 'LOCKUP_LAND1', title: 'Main Broadcast', isPortrait: false, viewers: 1200 });
   assert.deepStrictEqual(streams[1], { videoId: 'LOCKUP_PORT2', title: 'Stream - Portrait', isPortrait: true, viewers: 450 });
+});
+
+test('Regulars helper matches usernames across configured platforms and resolves separate Regular/VIP highlights', () => {
+  const entries = [
+    { id: 'r1', username: 'LoyaltyFan', platforms: ['twitch', 'youtube'] },
+    { id: 'r2', username: 'TikTokPal', platforms: ['tiktok'] }
+  ];
+
+  assert.strictEqual(isRegularUser({ platform: 'twitch', username: 'loyaltyfan' }, entries), true);
+  assert.strictEqual(isRegularUser({ platform: 'youtube', displayName: '@LoyaltyFan' }, entries), true);
+  assert.strictEqual(isRegularUser({ platform: 'kick', username: 'loyaltyfan' }, entries), false);
+  assert.strictEqual(isRegularUser({ platform: 'tiktok', username: 'tiktokpal' }, entries), true);
+
+  const regOnly = {
+    entries,
+    highlightEnabled: true,
+    highlightColor: '#14b8a6',
+    highlightOpacity: 0.24,
+    vipHighlightEnabled: false,
+    vipHighlightColor: '#ec4899',
+    vipHighlightOpacity: 0.24
+  };
+  assert.strictEqual(
+    resolveMessageHighlight({ platform: 'twitch', username: 'loyaltyfan', badges: [] }, regOnly).kind,
+    'regular'
+  );
+  assert.strictEqual(
+    resolveMessageHighlight({ platform: 'twitch', username: 'somevip', badges: ['vip'] }, regOnly).active,
+    false
+  );
+
+  const vipOnRegOff = { ...regOnly, highlightEnabled: false, vipHighlightEnabled: true };
+  assert.strictEqual(
+    resolveMessageHighlight({ platform: 'twitch', username: 'loyaltyfan', badges: [] }, vipOnRegOff).active,
+    false
+  );
+  assert.strictEqual(
+    resolveMessageHighlight({ platform: 'twitch', username: 'somevip', badges: ['vip'] }, vipOnRegOff).kind,
+    'vip'
+  );
+
+  const ttsCfg = mergeSettings({
+    tts: { enabled: true, commandEnabled: true, commandRoles: { regular: true, everyone: false } }
+  }).tts;
+  const ttsRes = evaluateTtsMessage(
+    { platform: 'twitch', username: 'loyaltyfan', displayName: 'LoyaltyFan', badges: ['regular'], message: '!tts hello' },
+    ttsCfg,
+    { lastGlobalAt: 0, byUser: new Map() },
+    5000
+  );
+  assert.strictEqual(ttsRes.speak, true);
 });
 
 console.log(`\nAll ${passed} tests passed.`);

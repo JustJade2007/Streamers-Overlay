@@ -77,6 +77,17 @@ body.is-unlocked .chat-container {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.75);
 }
 
+.chat-msg.is-highlighted {
+  background: var(--highlight-bg, rgba(20, 184, 166, 0.24)) !important;
+  border-left: 4px solid var(--highlight-border, #14b8a6) !important;
+  box-shadow: 0 0 0 1px var(--highlight-border, rgba(20, 184, 166, 0.55)), 0 6px 16px rgba(0, 0, 0, 0.34);
+}
+
+.style-minimal .chat-msg.is-highlighted {
+  border-radius: calc(var(--chat-radius) * 0.75);
+  padding: 4px 8px;
+}
+
 .chat-header {
   display: inline-flex;
   align-items: center;

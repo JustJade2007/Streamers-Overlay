@@ -85,9 +85,23 @@
     const c = settings.chatOverlay;
     const platformColor = settings.icons?.[msg.platform]?.color || c.accentColor || '#7c5cff';
 
+    const baseBadges = Array.isArray(msg.badges) ? [...msg.badges] : [];
+    const isRegular = window.RegularsHelper.isRegularUser(msg, settings.regulars?.entries);
+    if (isRegular && !baseBadges.includes('regular')) {
+      baseBadges.push('regular');
+    }
+    const enrichedMsg = { ...msg, badges: baseBadges };
+
     const row = document.createElement('div');
     row.className = 'chat-msg entering';
     row.style.setProperty('--msg-platform-color', platformColor);
+
+    const hl = window.RegularsHelper.resolveMessageHighlight(enrichedMsg, settings.regulars);
+    if (hl.active) {
+      row.classList.add('is-highlighted', `highlight-${hl.kind}`);
+      row.style.setProperty('--highlight-bg', hexToRgba(hl.color, hl.opacity));
+      row.style.setProperty('--highlight-border', hl.color);
+    }
 
     const header = document.createElement('span');
     header.className = 'chat-header';
@@ -104,10 +118,10 @@
       if (platIcon) header.appendChild(platIcon);
     }
 
-    if (c.showBadges && Array.isArray(msg.badges) && msg.badges.length > 0) {
+    if (c.showBadges && enrichedMsg.badges.length > 0) {
       const badgeWrap = document.createElement('span');
       badgeWrap.className = 'chat-badges';
-      for (const badgeKey of msg.badges) {
+      for (const badgeKey of enrichedMsg.badges) {
         const badgeEl = window.IconRenderer.createIconElement(badgeKey, settings, c.iconSize);
         if (badgeEl) badgeWrap.appendChild(badgeEl);
       }
@@ -177,7 +191,7 @@
 
     if (!msg.isPreview && settings.tts?.enabled) {
       const ttsResult = window.TtsEvaluator.evaluateTtsMessage(
-        msg,
+        enrichedMsg,
         settings.tts,
         ttsCooldownState,
         Date.now()
