@@ -99,7 +99,7 @@ const DEFAULT_SETTINGS = {
   platforms: {
     twitch: { enabled: false, username: '' },
     kick: { enabled: false, username: '' },
-    youtube: { enabled: false, username: '' },
+    youtube: { enabled: false, username: '', pollIntervalMs: 1000 },
     tiktok: { enabled: false, username: '' }
   },
   hotkey: 'CommandOrControl+Shift+L',

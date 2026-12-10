@@ -6,8 +6,10 @@ const { DonatorTracker } = require('../src/core/donatorTracker');
 const { parseIrcLine, handleIrcMessage } = require('../src/connectors/twitch');
 const { parseKickPusherFrame } = require('../src/connectors/kick');
 const {
+  YouTubeConnector,
   parseYouTubeActions,
   extractLiveStreamsFromHtml,
+  extractLiveChatContinuation,
   isPortraitTitle
 } = require('../src/connectors/youtube');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
@@ -24,6 +26,7 @@ test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
     assert.strictEqual(DEFAULT_SETTINGS.platforms[platform].enabled, false);
     assert.strictEqual(DEFAULT_SETTINGS.platforms[platform].username, '');
   }
+  assert.strictEqual(DEFAULT_SETTINGS.platforms.youtube.pollIntervalMs, 1000);
 });
 
 test('mergeSettings preserves defaults when given partial overrides', () => {
@@ -300,6 +303,39 @@ test('parseYouTubeActions tags chats and alerts with isPortrait from stream meta
   const { chats, alerts } = parseYouTubeActions(actions, { isPortrait: true });
   assert.strictEqual(chats[0].isPortrait, true);
   assert.strictEqual(alerts[0].isPortrait, true);
+});
+
+test('extractLiveChatContinuation selects Live chat over Top chat and YouTubeConnector clamps pollIntervalMs', () => {
+  const menuObj = {
+    header: {
+      liveChatHeaderRenderer: {
+        viewSelector: {
+          sortFilterSubMenuRenderer: {
+            subMenuItems: [
+              {
+                title: 'Top chat',
+                selected: true,
+                continuation: { reloadContinuationData: { continuation: 'TOP_TOKEN' } }
+              },
+              {
+                title: 'Live chat',
+                selected: false,
+                continuation: { reloadContinuationData: { continuation: 'LIVE_TOKEN' } }
+              }
+            ]
+          }
+        }
+      }
+    }
+  };
+
+  const picked = extractLiveChatContinuation(menuObj);
+  assert.deepStrictEqual(picked, { continuation: 'LIVE_TOKEN', selected: false });
+
+  const yt = new YouTubeConnector();
+  assert.strictEqual(yt.setPollInterval(100), 500);
+  assert.strictEqual(yt.setPollInterval(9000), 5000);
+  assert.strictEqual(yt.setPollInterval(1250), 1250);
 });
 
 test('DonatorTracker ranks top donators and resets cleanly', () => {

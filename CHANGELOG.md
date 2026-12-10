@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.3] - 2026-12-10
+### Changed
+- Reduced YouTube Live Chat latency from ~10s to a 1.0s default (configurable `0.5s`–`5.0s` in **Connections -> YouTube Poll Speed**), switched YouTube chat polling from buffered "Top chat" to unfiltered "Live chat", parallelized stream discovery fetches, and added short retry backoff on transient errors.
+- Added Chromium switches (`disable-background-timer-throttling`, `disable-renderer-backgrounding`) so overlays stay responsive even while a full-screen game has focus.
+
 ## [0.1.2] - 2026-12-10
 ### Added
 - Simultaneous multi-stream YouTube discovery and live chat polling (checks both `/streams` and `/live`, tracking up to 4 concurrent live streams on a channel such as Landscape + Portrait dual streams and discovering newly started streams automatically).

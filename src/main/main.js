@@ -17,6 +17,8 @@ const { DEFAULT_SETTINGS, mergeSettings, deepMerge, deepClone } = require('../sh
 const { ConnectorManager } = require('../connectors/manager');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

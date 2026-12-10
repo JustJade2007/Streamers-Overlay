@@ -84,6 +84,10 @@ class ConnectorManager extends EventEmitter {
   }
 
   applyPlatformSettings(platformsSettings, forceReconnect = false) {
+    if (platformsSettings?.youtube?.pollIntervalMs !== undefined) {
+      this.connectors.youtube.setPollInterval(platformsSettings.youtube.pollIntervalMs);
+    }
+
     for (const platform of Object.keys(this.connectors)) {
       const cfg = platformsSettings?.[platform] || { enabled: false, username: '' };
       const targetUser = cfg.enabled ? String(cfg.username || '').trim() : '';

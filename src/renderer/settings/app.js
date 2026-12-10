@@ -103,6 +103,36 @@
 
       card.appendChild(input);
 
+      if (meta.id === 'youtube') {
+        const pollWrap = document.createElement('div');
+        pollWrap.className = 'field-col';
+        pollWrap.style.marginTop = '10px';
+        pollWrap.style.marginBottom = '4px';
+
+        const pollMs = Math.max(500, Math.min(5000, Number(cfg.pollIntervalMs) || 1000));
+        const pollLabel = document.createElement('label');
+        const pollStrong = document.createElement('strong');
+        pollStrong.textContent = `${(pollMs / 1000).toFixed(2).replace(/\.00$/, '.0')}s`;
+        pollLabel.textContent = 'YouTube Poll Speed: ';
+        pollLabel.appendChild(pollStrong);
+
+        const pollRange = document.createElement('input');
+        pollRange.type = 'range';
+        pollRange.min = '500';
+        pollRange.max = '5000';
+        pollRange.step = '250';
+        pollRange.value = String(pollMs);
+        pollRange.addEventListener('input', () => {
+          const val = Number(pollRange.value);
+          pollStrong.textContent = `${(val / 1000).toFixed(2).replace(/\.00$/, '.0')}s`;
+          patchSettings({ platforms: { youtube: { pollIntervalMs: val } } });
+        });
+
+        pollWrap.appendChild(pollLabel);
+        pollWrap.appendChild(pollRange);
+        card.appendChild(pollWrap);
+      }
+
       const help = document.createElement('div');
       help.className = 'help-text';
       help.style.marginTop = '8px';

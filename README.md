@@ -4,7 +4,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 
 ## Features
 
-- **Keyless Multi-Platform Chat**: Connect using only your channel usernames or handles—no OAuth tokens, client secrets, or API keys required. YouTube automatically checks and polls multiple concurrent live streams on a channel (e.g., dual Landscape + Portrait streams) and displays a customizable phone icon next to names from streams titled `"Portrait"`.
+- **Keyless Multi-Platform Chat**: Connect using only your channel usernames or handles—no OAuth tokens, client secrets, or API keys required. YouTube automatically checks and polls multiple concurrent live streams on a channel (e.g., dual Landscape + Portrait streams) with low-latency Live Chat polling (`0.5s`–`5.0s`, `1.0s` default) and displays a customizable phone icon next to names from streams titled `"Portrait"`.
 - **Click-Through Overlay Windows**:
   - **Chat Overlay**: Always-on-top, transparent, movable, resizable, and click-through locked by default.
   - **Alerts Window**: Separate always-on-top, transparent window for followers, subscribers, gifted subs, donations/bits/gifts/Super Chats, and raids/hosts.
@@ -15,7 +15,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 
 ## Running the App
 
-- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.2.exe` (or double-click `Launch-StreamChatOverlay.bat`).
+- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.3.exe` (or double-click `Launch-StreamChatOverlay.bat`).
 - **From Source**:
   ```bash
   npm install
@@ -28,7 +28,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 npm run build
 ```
 
-This generates `dist\StreamChatOverlay-0.1.2.exe`.
+This generates `dist\StreamChatOverlay-0.1.3.exe`.
 
 ## Running Tests
 
