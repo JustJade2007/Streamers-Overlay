@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.8] - 2026-12-10
+### Fixed
+- Consolidated portable Windows executable output to a single up-to-date `dist\StreamChatOverlay.exe` so stale versioned `.exe` files are not left behind.
+- Added version-aware single-instance handoff so launching a newer version automatically exits any older background tray instance instead of focusing the old version.
+- Added a **Quit App** button in the Settings sidebar footer for cleanly exiting the background tray app.
+
 ## [0.1.7] - 2026-12-10
 ### Added
 - **Regulars** category allowing manual username entries scoped to one or multiple platforms (`Twitch`, `Kick`, `YouTube`, `TikTok`), granting Regulars a customizable `Regular` badge icon and message highlight in chat (plus TTS `Regulars` role support).

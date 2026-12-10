@@ -20,10 +20,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-}
+let hasInstanceLock = app.requestSingleInstanceLock({ version: app.getVersion() });
 
 const ASSETS_ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 
@@ -552,13 +549,23 @@ function setupIpc() {
   });
 
   ipcMain.handle('app:get-version', () => app.getVersion());
+
+  ipcMain.handle('app:quit', () => {
+    isQuitting = true;
+    app.quit();
+  });
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, _argv, _cwd, additionalData) => {
+  if (additionalData?.version && additionalData.version !== app.getVersion()) {
+    isQuitting = true;
+    app.quit();
+    return;
+  }
   createSettingsWindow();
 });
 
-app.whenReady().then(() => {
+function startApp() {
   currentSettings = loadSettings();
   saveSettings(currentSettings);
 
@@ -592,6 +599,23 @@ app.whenReady().then(() => {
   registerHotkey(currentSettings.hotkey);
 
   connectorManager.applyPlatformSettings(currentSettings.platforms);
+}
+
+app.whenReady().then(() => {
+  if (hasInstanceLock) {
+    startApp();
+    return;
+  }
+
+  // Wait briefly in case a different-version instance just exited to hand over the lock
+  setTimeout(() => {
+    hasInstanceLock = app.requestSingleInstanceLock({ version: app.getVersion() });
+    if (!hasInstanceLock) {
+      app.quit();
+      return;
+    }
+    startApp();
+  }, 600);
 });
 
 app.on('will-quit', () => {

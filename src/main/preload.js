@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   sendTestChat: () => ipcRenderer.invoke('test:chat'),
   sendTestAlert: (eventType) => ipcRenderer.invoke('test:alert', eventType),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  quitApp: () => ipcRenderer.invoke('app:quit'),
 
   onSettingsChanged: (cb) => subscribe('settings:changed', cb),
   onChatMessage: (cb) => subscribe('chat:message', cb),

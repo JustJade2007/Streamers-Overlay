@@ -725,6 +725,10 @@
       window.overlayAPI.toggleLock('all');
     });
 
+    document.getElementById('btn-quit-app').addEventListener('click', () => {
+      window.overlayAPI.quitApp();
+    });
+
     document.getElementById('btn-reconnect-all').addEventListener('click', () => {
       window.overlayAPI.reconnectAll();
     });

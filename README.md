@@ -17,7 +17,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 
 ## Running the App
 
-- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.7.exe` (or double-click `Launch-StreamChatOverlay.bat`).
+- **Portable Executable**: Run `dist\StreamChatOverlay.exe` (or double-click `Launch-StreamChatOverlay.bat`).
 - **From Source**:
   ```bash
   npm install
@@ -30,7 +30,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 npm run build
 ```
 
-This generates `dist\StreamChatOverlay-0.1.7.exe`.
+This generates `dist\StreamChatOverlay.exe`.
 
 ## Running Tests
 
