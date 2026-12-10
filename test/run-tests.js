@@ -1,0 +1,217 @@
+'use strict';
+
+const assert = require('assert');
+const { DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { DonatorTracker } = require('../src/core/donatorTracker');
+const { parseIrcLine, handleIrcMessage } = require('../src/connectors/twitch');
+const { parseKickPusherFrame } = require('../src/connectors/kick');
+const { parseYouTubeActions } = require('../src/connectors/youtube');
+const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`PASS: ${name}`);
+}
+
+test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
+  for (const platform of ['twitch', 'kick', 'youtube', 'tiktok']) {
+    assert.strictEqual(DEFAULT_SETTINGS.platforms[platform].enabled, false);
+    assert.strictEqual(DEFAULT_SETTINGS.platforms[platform].username, '');
+  }
+});
+
+test('mergeSettings preserves defaults when given partial overrides', () => {
+  const merged = mergeSettings({
+    platforms: { twitch: { enabled: true, username: 'streamer' } },
+    chatOverlay: { maxMessages: 25 }
+  });
+  assert.strictEqual(merged.platforms.twitch.username, 'streamer');
+  assert.strictEqual(merged.platforms.kick.username, '');
+  assert.strictEqual(merged.chatOverlay.maxMessages, 25);
+  assert.strictEqual(merged.chatOverlay.fadeSeconds, 30);
+  assert.strictEqual(merged.sound.silenceSeconds, 20);
+});
+
+test('Twitch IRC parser extracts PRIVMSG badges, color, action, and bits', () => {
+  const line = '@badge-info=;badges=broadcaster/1,subscriber/12,vip/1;bits=250;color=#9146FF;display-name=TestUser;id=abc-123;tmi-sent-ts=1700000000000 :testuser!testuser@testuser.tmi.twitch.tv PRIVMSG #chan :\x01ACTION cheers cheer250 hello!\x01';
+  const parsed = parseIrcLine(line);
+  const { chats, alerts } = handleIrcMessage(parsed);
+
+  assert.strictEqual(chats.length, 1);
+  assert.strictEqual(chats[0].platform, 'twitch');
+  assert.strictEqual(chats[0].displayName, 'TestUser');
+  assert.strictEqual(chats[0].isAction, true);
+  assert.strictEqual(chats[0].message, 'cheers cheer250 hello!');
+  assert.deepStrictEqual(chats[0].badges, ['broadcaster', 'sub', 'vip']);
+
+  assert.strictEqual(alerts.length, 1);
+  assert.strictEqual(alerts[0].type, 'donation');
+  assert.strictEqual(alerts[0].value, 250);
+});
+
+test('Twitch IRC parser extracts USERNOTICE sub, gift sub, and raid', () => {
+  const subLine = '@badges=subscriber/6;display-name=SubUser;id=u1;login=subuser;msg-id=resub;msg-param-cumulative-months=6;tmi-sent-ts=1700000001000 :tmi.twitch.tv USERNOTICE #chan :Love the stream!';
+  const giftLine = '@display-name=Gifter;id=u2;login=gifter;msg-id=submysterygift;msg-param-mass-gift-count=5;tmi-sent-ts=1700000002000 :tmi.twitch.tv USERNOTICE #chan';
+  const raidLine = '@display-name=Raider;id=u3;login=raider;msg-id=raid;msg-param-displayName=Raider;msg-param-viewerCount=80;tmi-sent-ts=1700000003000 :tmi.twitch.tv USERNOTICE #chan';
+
+  const r1 = handleIrcMessage(parseIrcLine(subLine));
+  assert.strictEqual(r1.alerts[0].type, 'sub');
+  assert.strictEqual(r1.alerts[0].message, 'Love the stream!');
+
+  const r2 = handleIrcMessage(parseIrcLine(giftLine));
+  assert.strictEqual(r2.alerts[0].type, 'gift_sub');
+  assert.strictEqual(r2.alerts[0].value, 2500);
+
+  const r3 = handleIrcMessage(parseIrcLine(raidLine));
+  assert.strictEqual(r3.alerts[0].type, 'raid');
+  assert.ok(r3.alerts[0].detail.includes('80'));
+});
+
+test('Kick Pusher parser handles chat, sub, gift sub, follow, and host', () => {
+  const chatFrame = JSON.stringify({
+    event: 'App\\Events\\ChatMessageEvent',
+    data: JSON.stringify({
+      id: 'k1',
+      content: 'Hi [emote:123:KEKW]',
+      sender: {
+        username: 'KickChatter',
+        slug: 'kickchatter',
+        identity: { color: '#53FC18', badges: [{ type: 'moderator' }, { type: 'subscriber' }] }
+      }
+    })
+  });
+  const c = parseKickPusherFrame(chatFrame);
+  assert.strictEqual(c.chats.length, 1);
+  assert.strictEqual(c.chats[0].message, 'Hi :KEKW:');
+  assert.deepStrictEqual(c.chats[0].badges, ['mod', 'sub']);
+
+  const subFrame = JSON.stringify({
+    event: 'App\\Events\\SubscriptionEvent',
+    data: JSON.stringify({ username: 'KickSub', months: 3 })
+  });
+  assert.strictEqual(parseKickPusherFrame(subFrame).alerts[0].type, 'sub');
+
+  const giftFrame = JSON.stringify({
+    event: 'App\\Events\\GiftedSubscriptionsEvent',
+    data: JSON.stringify({ gifter_username: 'KickGifter', gifted_usernames: ['A', 'B'] })
+  });
+  const g = parseKickPusherFrame(giftFrame);
+  assert.strictEqual(g.alerts[0].type, 'gift_sub');
+  assert.strictEqual(g.alerts[0].value, 1000);
+
+  const followFrame = JSON.stringify({
+    event: 'App\\Events\\FollowersUpdated',
+    data: JSON.stringify({ username: 'KickFollower' })
+  });
+  assert.strictEqual(parseKickPusherFrame(followFrame).alerts[0].type, 'follow');
+
+  const hostFrame = JSON.stringify({
+    event: 'App\\Events\\StreamHostEvent',
+    data: JSON.stringify({ host_username: 'KickHost', number_viewers: 25 })
+  });
+  assert.strictEqual(parseKickPusherFrame(hostFrame).alerts[0].type, 'raid');
+});
+
+test('YouTube Innertube parser handles text, Super Chat, Super Sticker, Membership, Gift', () => {
+  const actions = [
+    {
+      addChatItemAction: {
+        item: {
+          liveChatTextMessageRenderer: {
+            id: 'yt1',
+            authorName: { simpleText: 'YTMod' },
+            authorBadges: [{ liveChatAuthorBadgeRenderer: { icon: { iconType: 'MODERATOR' } } }],
+            message: { runs: [{ text: 'Hello ' }, { emoji: { shortcuts: [':wave:'] } }] },
+            timestampUsec: '1700000000000000'
+          }
+        }
+      }
+    },
+    {
+      addChatItemAction: {
+        item: {
+          liveChatPaidMessageRenderer: {
+            id: 'yt2',
+            authorName: { simpleText: 'YTSupporter' },
+            purchaseAmountText: { simpleText: '$10.00' },
+            message: { runs: [{ text: 'Great stream!' }] }
+          }
+        }
+      }
+    },
+    {
+      addChatItemAction: {
+        item: {
+          liveChatPaidStickerRenderer: {
+            id: 'yt3',
+            authorName: { simpleText: 'YTSticker' },
+            purchaseAmountText: { simpleText: '$5.00' }
+          }
+        }
+      }
+    },
+    {
+      addChatItemAction: {
+        item: {
+          liveChatMembershipItemRenderer: {
+            id: 'yt4',
+            authorName: { simpleText: 'YTMember' },
+            headerSubtext: { runs: [{ text: 'Welcome to Channel Member!' }] }
+          }
+        }
+      }
+    },
+    {
+      addChatItemAction: {
+        item: {
+          liveChatSponsorshipsGiftPurchaseAnnouncementRenderer: {
+            id: 'yt5',
+            header: {
+              liveChatSponsorshipsHeaderRenderer: {
+                authorName: { simpleText: 'YTGifter' },
+                primaryText: { runs: [{ text: 'Gifted 5 memberships' }] }
+              }
+            }
+          }
+        }
+      }
+    }
+  ];
+
+  const { chats, alerts } = parseYouTubeActions(actions);
+  assert.strictEqual(chats.length, 2);
+  assert.strictEqual(chats[0].message, 'Hello :wave:');
+  assert.deepStrictEqual(chats[0].badges, ['mod']);
+  assert.strictEqual(alerts.length, 4);
+  assert.deepStrictEqual(alerts.map((a) => a.type), ['donation', 'donation', 'sub', 'gift_sub']);
+});
+
+test('DonatorTracker ranks top donators and resets cleanly', () => {
+  const tracker = new DonatorTracker();
+  tracker.recordContribution('twitch', 'alice', 'Alice', 100, '100 Bits');
+  tracker.recordContribution('tiktok', 'bob', 'Bob', 500, 'Galaxy');
+  tracker.recordContribution('twitch', 'alice', 'Alice', 600, '600 Bits');
+  tracker.recordContribution('kick', 'carol', 'Carol', 50, 'Gift');
+  tracker.recordContribution('youtube', 'dave', 'Dave', 200, 'Super Chat');
+
+  const board = tracker.getLeaderboard(10);
+  assert.strictEqual(board[0].username, 'alice');
+  assert.strictEqual(board[0].total, 700);
+  assert.strictEqual(tracker.isTopDonator('twitch', 'alice', 3), true);
+  assert.strictEqual(tracker.isTopDonator('kick', 'carol', 3), false);
+
+  tracker.reset();
+  assert.strictEqual(tracker.getLeaderboard().length, 0);
+});
+
+test('SilenceAwareChime fires only after silence threshold and resets timer on activity', () => {
+  const chime = new SilenceAwareChime(20);
+  assert.strictEqual(chime.shouldPlay(100000), true);  // first message after silence
+  assert.strictEqual(chime.shouldPlay(105000), false); // 5s later -> suppressed
+  assert.strictEqual(chime.shouldPlay(120000), false); // 15s since previous -> suppressed
+  assert.strictEqual(chime.shouldPlay(140000), true);  // 20s since previous -> plays!
+});
+
+console.log(`\nAll ${passed} tests passed.`);

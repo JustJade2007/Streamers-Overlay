@@ -1,0 +1,131 @@
+:root {
+  --chat-font: 'Segoe UI', system-ui, sans-serif;
+  --chat-size: 15px;
+  --chat-line-height: 1.4;
+  --chat-bg: rgba(14, 16, 24, 0.72);
+  --chat-radius: 10px;
+  --chat-text: #f3f4f6;
+  --chat-accent: #7c5cff;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--chat-font);
+  color: var(--chat-text);
+  user-select: none;
+}
+
+body.is-unlocked .chat-container {
+  padding-top: 42px;
+}
+
+.chat-container {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+
+.chat-container.dir-bottom-up {
+  justify-content: flex-end;
+}
+
+.chat-container.dir-top-down {
+  justify-content: flex-start;
+}
+
+.chat-msg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--chat-size);
+  line-height: var(--chat-line-height);
+  color: var(--chat-text);
+  word-break: break-word;
+  transition: opacity 0.38s ease, transform 0.35s ease;
+}
+
+/* Layout styles */
+.style-cards .chat-msg {
+  background: var(--chat-bg);
+  border-left: 3px solid var(--msg-platform-color, var(--chat-accent));
+  border-radius: var(--chat-radius);
+  padding: 8px 11px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+}
+
+.style-compact .chat-msg {
+  background: var(--chat-bg);
+  border-radius: calc(var(--chat-radius) * 0.65);
+  padding: 4px 8px;
+}
+
+.style-minimal .chat-msg {
+  background: transparent;
+  padding: 2px 4px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.75);
+}
+
+.chat-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.chat-ts {
+  font-size: 0.76em;
+  opacity: 0.65;
+  margin-right: 2px;
+}
+
+.chat-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.chat-user {
+  font-weight: 700;
+}
+
+.chat-sep {
+  opacity: 0.65;
+  margin-right: 2px;
+}
+
+.chat-text.is-action {
+  font-style: italic;
+  opacity: 0.92;
+}
+
+/* Animations */
+.anim-slide .chat-msg.entering {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.anim-fade .chat-msg.entering {
+  opacity: 0;
+}
+
+.anim-pop .chat-msg.entering {
+  opacity: 0;
+  transform: scale(0.92);
+}
+
+.chat-msg.fading-out {
+  opacity: 0 !important;
+  transform: translateY(-4px);
+}

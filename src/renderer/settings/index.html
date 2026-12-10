@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Stream Chat Overlay — Settings</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../../../assets/icon.png" alt="App Icon" class="brand-icon" />
+        <div>
+          <div class="brand-title">Stream Chat Overlay</div>
+          <div class="brand-version" id="app-version">v0.1.0</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-btn active" data-tab="connections">Connections</button>
+        <button class="nav-btn" data-tab="chat">Chat Overlay</button>
+        <button class="nav-btn" data-tab="icons">Icons &amp; Badges</button>
+        <button class="nav-btn" data-tab="sound">Sound</button>
+        <button class="nav-btn" data-tab="alerts">Alerts Window</button>
+        <button class="nav-btn" data-tab="activity">Activity &amp; Leaderboard</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-toggle-lock-all" class="btn btn-primary full-width">Lock / Unlock Overlays</button>
+        <div class="hotkey-hint">Global Hotkey: <span id="sidebar-hotkey">Ctrl+Shift+L</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- Connections Tab -->
+      <section class="tab-panel active" id="tab-connections">
+        <div class="panel-header">
+          <div>
+            <h1>Platform Connections</h1>
+            <p class="subtitle">Connect keyless to Twitch, Kick, YouTube, and TikTok using just your channel usernames.</p>
+          </div>
+          <button id="btn-reconnect-all" class="btn btn-secondary">Reconnect All</button>
+        </div>
+
+        <div class="platform-grid" id="platform-grid"></div>
+      </section>
+
+      <!-- Chat Overlay Tab -->
+      <section class="tab-panel" id="tab-chat">
+        <div class="panel-header">
+          <div>
+            <h1>Chat Overlay</h1>
+            <p class="subtitle">Customize layout, message lifetime, typography, click-through state, and colors.</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-test-chat" class="btn btn-secondary">Send Preview Message</button>
+            <button id="btn-reset-chat-bounds" class="btn btn-ghost">Reset Position</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Window &amp; Interaction</h3>
+            <div class="field-row">
+              <label>Show Chat Overlay</label>
+              <input type="checkbox" id="chat-enabled" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Click-Through Locked</label>
+              <input type="checkbox" id="chat-locked" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="global-hotkey">Global Lock Toggle Hotkey</label>
+              <input type="text" id="global-hotkey" class="input" placeholder="CommandOrControl+Shift+L" />
+              <span class="help-text">Electron accelerator syntax (e.g. CommandOrControl+Shift+L, Alt+F9).</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Messages &amp; Timing</h3>
+            <div class="field-col">
+              <label for="chat-max-messages">Max Visible Messages: <strong id="val-max-messages">10</strong></label>
+              <input type="range" id="chat-max-messages" min="1" max="50" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="chat-fade-seconds">Disappear After (seconds, 0 = stay): <strong id="val-fade-seconds">30</strong></label>
+              <input type="range" id="chat-fade-seconds" min="0" max="180" step="5" />
+            </div>
+            <div class="field-col">
+              <label for="chat-direction">Flow Direction</label>
+              <select id="chat-direction" class="input">
+                <option value="bottom-up">Bottom-Up (Newest at bottom)</option>
+                <option value="top-down">Top-Down (Newest at top)</option>
+              </select>
+            </div>
+            <div class="field-col">
+              <label for="chat-layout-style">Message Style</label>
+              <select id="chat-layout-style" class="input">
+                <option value="cards">Cards</option>
+                <option value="compact">Compact</option>
+                <option value="minimal">Minimal (Text Shadow Only)</option>
+              </select>
+            </div>
+            <div class="field-col">
+              <label for="chat-animation">Enter Animation</label>
+              <select id="chat-animation" class="input">
+                <option value="slide">Slide</option>
+                <option value="fade">Fade</option>
+                <option value="pop">Pop</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Typography &amp; Display</h3>
+            <div class="field-col">
+              <label for="chat-font-family">Font Family</label>
+              <select id="chat-font-family" class="input">
+                <option value="Segoe UI, system-ui, sans-serif">Segoe UI</option>
+                <option value="Inter, system-ui, sans-serif">Inter / System</option>
+                <option value="Consolas, monospace">Consolas (Monospace)</option>
+                <option value="Georgia, serif">Georgia (Serif)</option>
+                <option value="Trebuchet MS, sans-serif">Trebuchet MS</option>
+              </select>
+            </div>
+            <div class="field-col">
+              <label for="chat-font-size">Font Size: <strong id="val-font-size">15px</strong></label>
+              <input type="range" id="chat-font-size" min="11" max="30" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="chat-line-height">Line Height: <strong id="val-line-height">1.4</strong></label>
+              <input type="range" id="chat-line-height" min="1.1" max="2.0" step="0.05" />
+            </div>
+            <div class="field-row">
+              <label>Show Platform Icons</label>
+              <input type="checkbox" id="chat-show-platform" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Show Role &amp; Status Badges</label>
+              <input type="checkbox" id="chat-show-badges" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Show Timestamps</label>
+              <input type="checkbox" id="chat-show-timestamps" class="toggle" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Colors &amp; Surface</h3>
+            <div class="field-row">
+              <label for="chat-bg-color">Background Color</label>
+              <input type="color" id="chat-bg-color" class="color-picker" />
+            </div>
+            <div class="field-col">
+              <label for="chat-bg-opacity">Background Opacity: <strong id="val-bg-opacity">72%</strong></label>
+              <input type="range" id="chat-bg-opacity" min="0" max="1" step="0.02" />
+            </div>
+            <div class="field-col">
+              <label for="chat-card-radius">Corner Radius: <strong id="val-card-radius">10px</strong></label>
+              <input type="range" id="chat-card-radius" min="0" max="24" step="1" />
+            </div>
+            <div class="field-row">
+              <label for="chat-text-color">Message Text Color</label>
+              <input type="color" id="chat-text-color" class="color-picker" />
+            </div>
+            <div class="field-row">
+              <label for="chat-accent-color">Fallback Accent Color</label>
+              <input type="color" id="chat-accent-color" class="color-picker" />
+            </div>
+            <div class="field-row">
+              <label>Use Platform Username Colors</label>
+              <input type="checkbox" id="chat-use-platform-color" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label for="chat-custom-username-color">Custom Username Color</label>
+              <input type="color" id="chat-custom-username-color" class="color-picker" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Icons & Badges Tab -->
+      <section class="tab-panel" id="tab-icons">
+        <div class="panel-header">
+          <div>
+            <h1>Icons &amp; Badges</h1>
+            <p class="subtitle">Customize colors, visibility, size, or upload your own PNG/SVG/GIF icons for platforms and roles.</p>
+          </div>
+          <div class="icon-size-control">
+            <label for="icon-size">Icon Size: <strong id="val-icon-size">18px</strong></label>
+            <input type="range" id="icon-size" min="12" max="36" step="1" />
+          </div>
+        </div>
+
+        <div id="icons-grid" class="icons-grid"></div>
+      </section>
+
+      <!-- Sound Tab -->
+      <section class="tab-panel" id="tab-sound">
+        <div class="panel-header">
+          <div>
+            <h1>Sound Notifications</h1>
+            <p class="subtitle">Play a subtle chime when a new message arrives after a period of silence, plus alert sounds.</p>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Silence-Aware Chat Chime</h3>
+            <div class="field-row">
+              <label>Enable Chat Chime</label>
+              <input type="checkbox" id="sound-chat-enabled" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="sound-silence-seconds">Silence Threshold (seconds): <strong id="val-silence-seconds">20s</strong></label>
+              <input type="range" id="sound-silence-seconds" min="0" max="120" step="1" />
+              <span class="help-text">Chime plays only when at least this many seconds have passed since the previous chat message.</span>
+            </div>
+            <div class="field-col">
+              <label for="sound-chat-preset">Built-in Chime Preset</label>
+              <select id="sound-chat-preset" class="input"></select>
+            </div>
+            <div class="field-col">
+              <label for="sound-chat-volume">Volume: <strong id="val-chat-volume">35%</strong></label>
+              <input type="range" id="sound-chat-volume" min="0" max="1" step="0.05" />
+            </div>
+            <div class="field-col">
+              <label>Custom Audio File (optional, MP3/WAV/OGG)</label>
+              <div class="file-row">
+                <input type="file" id="sound-chat-file" accept="audio/*" />
+                <button type="button" id="btn-clear-chat-audio" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
+              <span class="help-text" id="chat-audio-status">Using built-in preset</span>
+            </div>
+            <button type="button" id="btn-test-chat-sound" class="btn btn-secondary">Test Chat Sound</button>
+          </div>
+
+          <div class="card">
+            <h3>Event Alerts Sound</h3>
+            <div class="field-row">
+              <label>Enable Alert Sound</label>
+              <input type="checkbox" id="sound-alert-enabled" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="sound-alert-preset">Built-in Alert Preset</label>
+              <select id="sound-alert-preset" class="input"></select>
+            </div>
+            <div class="field-col">
+              <label for="sound-alert-volume">Volume: <strong id="val-alert-volume">45%</strong></label>
+              <input type="range" id="sound-alert-volume" min="0" max="1" step="0.05" />
+            </div>
+            <div class="field-col">
+              <label>Custom Audio File (optional, MP3/WAV/OGG)</label>
+              <div class="file-row">
+                <input type="file" id="sound-alert-file" accept="audio/*" />
+                <button type="button" id="btn-clear-alert-audio" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
+              <span class="help-text" id="alert-audio-status">Using built-in preset</span>
+            </div>
+            <button type="button" id="btn-test-alert-sound" class="btn btn-secondary">Test Alert Sound</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Alerts Window Tab -->
+      <section class="tab-panel" id="tab-alerts">
+        <div class="panel-header">
+          <div>
+            <h1>Alerts Overlay Window</h1>
+            <p class="subtitle">Dedicated overlay window for followers, subscribers, gifted subs, donations, and raids.</p>
+          </div>
+          <button id="btn-reset-alerts-bounds" class="btn btn-ghost">Reset Position</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Window &amp; Queue Behavior</h3>
+            <div class="field-row">
+              <label>Enable Alerts Window</label>
+              <input type="checkbox" id="alerts-enabled" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Click-Through Locked</label>
+              <input type="checkbox" id="alerts-locked" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="alerts-duration">Display Duration: <strong id="val-alerts-duration">6s</strong></label>
+              <input type="range" id="alerts-duration" min="2" max="20" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="alerts-max-visible">Max Simultaneous Alerts: <strong id="val-alerts-max">3</strong></label>
+              <input type="range" id="alerts-max-visible" min="1" max="6" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="alerts-alignment">Stack Alignment</label>
+              <select id="alerts-alignment" class="input">
+                <option value="top">Top</option>
+                <option value="bottom">Bottom</option>
+              </select>
+            </div>
+            <div class="field-col">
+              <label for="alerts-animation">Animation</label>
+              <select id="alerts-animation" class="input">
+                <option value="slide">Slide</option>
+                <option value="fade">Fade</option>
+                <option value="pop">Pop</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Appearance</h3>
+            <div class="field-col">
+              <label for="alerts-font-size">Font Size: <strong id="val-alerts-font-size">15px</strong></label>
+              <input type="range" id="alerts-font-size" min="12" max="26" step="1" />
+            </div>
+            <div class="field-row">
+              <label for="alerts-bg-color">Background Color</label>
+              <input type="color" id="alerts-bg-color" class="color-picker" />
+            </div>
+            <div class="field-col">
+              <label for="alerts-bg-opacity">Background Opacity: <strong id="val-alerts-bg-opacity">88%</strong></label>
+              <input type="range" id="alerts-bg-opacity" min="0.1" max="1" step="0.02" />
+            </div>
+            <div class="field-col">
+              <label for="alerts-card-radius">Corner Radius: <strong id="val-alerts-radius">12px</strong></label>
+              <input type="range" id="alerts-card-radius" min="0" max="24" step="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+          <h3>Event Types &amp; Test Triggers</h3>
+          <div id="alert-events-list" class="alert-events-list"></div>
+        </div>
+      </section>
+
+      <!-- Activity & Leaderboard Tab -->
+      <section class="tab-panel" id="tab-activity">
+        <div class="panel-header">
+          <div>
+            <h1>Activity &amp; Top Donators</h1>
+            <p class="subtitle">Live connector diagnostics and session contribution leaderboard (used for the Top Donator badge).</p>
+          </div>
+          <button id="btn-reset-leaderboard" class="btn btn-ghost">Reset Session Leaderboard</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Session Top Donators</h3>
+            <div id="leaderboard-list" class="leaderboard-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Connection Log</h3>
+            <div id="connection-log" class="connection-log"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../../shared/defaults.js"></script>
+  <script src="../shared/soundEngine.js"></script>
+  <script src="../shared/iconRenderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

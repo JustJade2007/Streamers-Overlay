@@ -1,0 +1,631 @@
+(function () {
+  'use strict';
+
+  const { DEFAULT_ICONS } = window.OverlayDefaults;
+  let settings = window.OverlayDefaults.deepClone(window.OverlayDefaults.DEFAULT_SETTINGS);
+  let connectorState = { statuses: {}, logs: [] };
+  let leaderboard = [];
+
+  const PLATFORM_META = [
+    {
+      id: 'twitch',
+      name: 'Twitch',
+      placeholder: 'Enter Twitch username',
+      note: 'Connects anonymously via Twitch IRC. Supports chat, badges, bits, subs, gift subs, and raids.'
+    },
+    {
+      id: 'kick',
+      name: 'Kick',
+      placeholder: 'Enter Kick channel slug',
+      note: 'Keyless connection via Kick channel lookup and Pusher WebSocket. Supports chat, subs, gifted subs, follows, and hosts.'
+    },
+    {
+      id: 'youtube',
+      name: 'YouTube',
+      placeholder: '@handle, channel ID, or live URL',
+      note: 'Keyless live chat polling while stream is live. Supports Super Chats, Super Stickers, and Memberships.'
+    },
+    {
+      id: 'tiktok',
+      name: 'TikTok',
+      placeholder: 'Enter TikTok @username',
+      note: 'Keyless TikTok LIVE listener while stream is active. Supports chat, gifts, follows, and subscriptions.'
+    }
+  ];
+
+  // Tab navigation
+  document.getElementById('nav-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('.nav-btn');
+    if (!btn) return;
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${btn.dataset.tab}`)?.classList.add('active');
+  });
+
+  function patchSettings(patch) {
+    return window.overlayAPI.updateSettings(patch);
+  }
+
+  function renderPlatforms() {
+    const grid = document.getElementById('platform-grid');
+    grid.innerHTML = '';
+
+    for (const meta of PLATFORM_META) {
+      const cfg = settings.platforms?.[meta.id] || { enabled: false, username: '' };
+      const st = connectorState.statuses?.[meta.id] || { state: 'idle', message: 'Disabled' };
+
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      const head = document.createElement('div');
+      head.className = 'platform-card-head';
+
+      const title = document.createElement('div');
+      title.className = 'platform-title';
+      const iconEl = window.IconRenderer.createIconElement(meta.id, settings, 22);
+      if (iconEl) title.appendChild(iconEl);
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = meta.name;
+      title.appendChild(nameSpan);
+
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'toggle';
+      toggle.checked = Boolean(cfg.enabled);
+      toggle.addEventListener('change', () => {
+        patchSettings({ platforms: { [meta.id]: { enabled: toggle.checked } } });
+      });
+
+      head.appendChild(title);
+      head.appendChild(toggle);
+      card.appendChild(head);
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'input';
+      input.placeholder = meta.placeholder;
+      input.value = cfg.username || '';
+
+      let debounceTimer = null;
+      const commitUsername = () => {
+        clearTimeout(debounceTimer);
+        patchSettings({ platforms: { [meta.id]: { username: input.value.trim() } } });
+      };
+      input.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(commitUsername, 500);
+      });
+      input.addEventListener('blur', commitUsername);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commitUsername();
+      });
+
+      card.appendChild(input);
+
+      const help = document.createElement('div');
+      help.className = 'help-text';
+      help.style.marginTop = '8px';
+      help.textContent = meta.note;
+      card.appendChild(help);
+
+      const statusPill = document.createElement('div');
+      statusPill.className = `status-pill status-${st.state || 'idle'}`;
+      statusPill.dataset.platformStatus = meta.id;
+      const dot = document.createElement('span');
+      dot.className = 'status-dot';
+      const msg = document.createElement('span');
+      msg.textContent = st.message || 'Idle';
+      statusPill.appendChild(dot);
+      statusPill.appendChild(msg);
+      card.appendChild(statusPill);
+
+      grid.appendChild(card);
+    }
+  }
+
+  function updatePlatformStatusesOnly() {
+    for (const meta of PLATFORM_META) {
+      const pill = document.querySelector(`[data-platform-status="${meta.id}"]`);
+      if (!pill) continue;
+      const st = connectorState.statuses?.[meta.id] || { state: 'idle', message: 'Disabled' };
+      pill.className = `status-pill status-${st.state || 'idle'}`;
+      const spans = pill.querySelectorAll('span');
+      if (spans[1]) spans[1].textContent = st.message || 'Idle';
+    }
+  }
+
+  function populateSoundPresets() {
+    const chatSel = document.getElementById('sound-chat-preset');
+    chatSel.innerHTML = '';
+    for (const p of window.SoundEngine.CHAT_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      chatSel.appendChild(opt);
+    }
+
+    const alertSel = document.getElementById('sound-alert-preset');
+    alertSel.innerHTML = '';
+    for (const p of window.SoundEngine.ALERT_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      alertSel.appendChild(opt);
+    }
+  }
+
+  function renderIconsGrid() {
+    const grid = document.getElementById('icons-grid');
+    grid.innerHTML = '';
+
+    for (const [key, meta] of Object.entries(DEFAULT_ICONS)) {
+      const cfg = settings.icons?.[key] || { enabled: true, color: meta.defaultColor, customDataUrl: '' };
+
+      const card = document.createElement('div');
+      card.className = 'icon-card';
+
+      const top = document.createElement('div');
+      top.className = 'icon-card-top';
+
+      const previewWrap = document.createElement('div');
+      previewWrap.className = 'icon-preview-wrap';
+      const previewIcon = window.IconRenderer.createIconElement(
+        key,
+        { ...settings, icons: { ...settings.icons, [key]: { ...cfg, enabled: true } } },
+        24
+      );
+      if (previewIcon) previewWrap.appendChild(previewIcon);
+      const label = document.createElement('span');
+      label.textContent = `${meta.label} (${meta.category})`;
+      previewWrap.appendChild(label);
+
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'toggle';
+      toggle.checked = cfg.enabled !== false;
+      toggle.addEventListener('change', () => {
+        patchSettings({ icons: { [key]: { enabled: toggle.checked } } });
+      });
+
+      top.appendChild(previewWrap);
+      top.appendChild(toggle);
+      card.appendChild(top);
+
+      const actions = document.createElement('div');
+      actions.className = 'icon-actions';
+
+      const color = document.createElement('input');
+      color.type = 'color';
+      color.className = 'color-picker';
+      color.value = cfg.color || meta.defaultColor;
+      color.addEventListener('change', () => {
+        patchSettings({ icons: { [key]: { color: color.value } } });
+      });
+
+      const uploadLabel = document.createElement('label');
+      uploadLabel.className = 'upload-label';
+      uploadLabel.textContent = cfg.customDataUrl ? 'Replace Icon' : 'Upload Icon';
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/png,image/svg+xml,image/gif,image/webp';
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        if (file.size > 512 * 1024) {
+          alert('Custom icon must be under 512 KB.');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          patchSettings({ icons: { [key]: { customDataUrl: String(reader.result || '') } } });
+        };
+        reader.readAsDataURL(file);
+      });
+      uploadLabel.appendChild(fileInput);
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'btn btn-ghost btn-sm';
+      resetBtn.textContent = 'Reset';
+      resetBtn.addEventListener('click', () => {
+        patchSettings({ icons: { [key]: { enabled: true, color: meta.defaultColor, customDataUrl: '' } } });
+      });
+
+      actions.appendChild(color);
+      actions.appendChild(uploadLabel);
+      actions.appendChild(resetBtn);
+      card.appendChild(actions);
+
+      grid.appendChild(card);
+    }
+  }
+
+  function renderAlertEvents() {
+    const list = document.getElementById('alert-events-list');
+    list.innerHTML = '';
+
+    const eventMeta = [
+      { id: 'follow', title: 'Follower' },
+      { id: 'sub', title: 'Subscriber' },
+      { id: 'gift_sub', title: 'Gifted Subs' },
+      { id: 'donation', title: 'Bits / SuperChat / Gift' },
+      { id: 'raid', title: 'Raid / Host' }
+    ];
+
+    for (const meta of eventMeta) {
+      const cfg = settings.alertsOverlay?.events?.[meta.id] || { enabled: true, color: '#22c55e', label: meta.title };
+
+      const row = document.createElement('div');
+      row.className = 'alert-event-row';
+
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'toggle';
+      toggle.checked = cfg.enabled !== false;
+      toggle.addEventListener('change', () => {
+        patchSettings({ alertsOverlay: { events: { [meta.id]: { enabled: toggle.checked } } } });
+      });
+
+      const title = document.createElement('span');
+      title.textContent = meta.title;
+
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.className = 'input';
+      labelInput.value = cfg.label || meta.title;
+      labelInput.addEventListener('change', () => {
+        patchSettings({ alertsOverlay: { events: { [meta.id]: { label: labelInput.value } } } });
+      });
+
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.className = 'color-picker';
+      colorInput.value = cfg.color || '#22c55e';
+      colorInput.addEventListener('change', () => {
+        patchSettings({ alertsOverlay: { events: { [meta.id]: { color: colorInput.value } } } });
+      });
+
+      const testBtn = document.createElement('button');
+      testBtn.type = 'button';
+      testBtn.className = 'btn btn-secondary btn-sm';
+      testBtn.textContent = 'Test';
+      testBtn.addEventListener('click', () => {
+        window.overlayAPI.sendTestAlert(meta.id);
+      });
+
+      row.appendChild(toggle);
+      row.appendChild(title);
+      row.appendChild(labelInput);
+      row.appendChild(colorInput);
+      row.appendChild(testBtn);
+      list.appendChild(row);
+    }
+  }
+
+  function renderLeaderboard() {
+    const el = document.getElementById('leaderboard-list');
+    el.innerHTML = '';
+    if (!leaderboard || leaderboard.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No session contributions recorded yet.';
+      el.appendChild(empty);
+      return;
+    }
+
+    leaderboard.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'leader-row';
+
+      const left = document.createElement('span');
+      left.textContent = `#${idx + 1} [${item.platform.toUpperCase()}] ${item.displayName}`;
+
+      const right = document.createElement('strong');
+      right.textContent = `${item.total} pts (${item.count}x)`;
+
+      row.appendChild(left);
+      row.appendChild(right);
+      el.appendChild(row);
+    });
+  }
+
+  function renderLogs() {
+    const el = document.getElementById('connection-log');
+    el.innerHTML = '';
+    const logs = connectorState.logs || [];
+    if (logs.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No connection events yet. Enable a platform in Connections to begin.';
+      el.appendChild(empty);
+      return;
+    }
+
+    for (const entry of logs) {
+      const row = document.createElement('div');
+      row.className = 'log-row';
+
+      const meta = document.createElement('div');
+      meta.className = 'log-meta';
+      const timeStr = new Date(entry.timestamp).toLocaleTimeString();
+      meta.textContent = `${timeStr} • ${String(entry.platform).toUpperCase()} • ${entry.state}`;
+
+      const msg = document.createElement('div');
+      msg.textContent = entry.message;
+
+      row.appendChild(meta);
+      row.appendChild(msg);
+      el.appendChild(row);
+    }
+  }
+
+  function syncFormValues() {
+    const c = settings.chatOverlay;
+    const s = settings.sound;
+    const a = settings.alertsOverlay;
+
+    document.getElementById('sidebar-hotkey').textContent = (settings.hotkey || 'CommandOrControl+Shift+L')
+      .replace('CommandOrControl', 'Ctrl');
+
+    document.getElementById('chat-enabled').checked = Boolean(c.enabled);
+    document.getElementById('chat-locked').checked = Boolean(c.locked);
+    document.getElementById('global-hotkey').value = settings.hotkey || '';
+
+    document.getElementById('chat-max-messages').value = c.maxMessages;
+    document.getElementById('val-max-messages').textContent = String(c.maxMessages);
+
+    document.getElementById('chat-fade-seconds').value = c.fadeSeconds;
+    document.getElementById('val-fade-seconds').textContent = c.fadeSeconds === 0 ? 'Never' : `${c.fadeSeconds}s`;
+
+    document.getElementById('chat-direction').value = c.direction;
+    document.getElementById('chat-layout-style').value = c.layoutStyle;
+    document.getElementById('chat-animation').value = c.animation;
+    document.getElementById('chat-font-family').value = c.fontFamily;
+
+    document.getElementById('chat-font-size').value = c.fontSize;
+    document.getElementById('val-font-size').textContent = `${c.fontSize}px`;
+
+    document.getElementById('chat-line-height').value = c.lineHeight;
+    document.getElementById('val-line-height').textContent = String(c.lineHeight);
+
+    document.getElementById('chat-show-platform').checked = Boolean(c.showPlatformIcons);
+    document.getElementById('chat-show-badges').checked = Boolean(c.showBadges);
+    document.getElementById('chat-show-timestamps').checked = Boolean(c.showTimestamps);
+
+    document.getElementById('chat-bg-color').value = c.bgColor;
+    document.getElementById('chat-bg-opacity').value = c.bgOpacity;
+    document.getElementById('val-bg-opacity').textContent = `${Math.round(c.bgOpacity * 100)}%`;
+
+    document.getElementById('chat-card-radius').value = c.cardRadius;
+    document.getElementById('val-card-radius').textContent = `${c.cardRadius}px`;
+
+    document.getElementById('chat-text-color').value = c.textColor;
+    document.getElementById('chat-accent-color').value = c.accentColor;
+    document.getElementById('chat-use-platform-color').checked = Boolean(c.usePlatformUsernameColor);
+    document.getElementById('chat-custom-username-color').value = c.customUsernameColor;
+
+    document.getElementById('icon-size').value = c.iconSize;
+    document.getElementById('val-icon-size').textContent = `${c.iconSize}px`;
+
+    // Sound
+    document.getElementById('sound-chat-enabled').checked = Boolean(s.chatEnabled);
+    document.getElementById('sound-silence-seconds').value = s.silenceSeconds;
+    document.getElementById('val-silence-seconds').textContent = `${s.silenceSeconds}s`;
+    document.getElementById('sound-chat-preset').value = s.chatPreset;
+    document.getElementById('sound-chat-volume').value = s.chatVolume;
+    document.getElementById('val-chat-volume').textContent = `${Math.round(s.chatVolume * 100)}%`;
+    document.getElementById('chat-audio-status').textContent = s.chatCustomDataUrl
+      ? 'Custom audio file loaded'
+      : 'Using built-in preset';
+
+    document.getElementById('sound-alert-enabled').checked = Boolean(s.alertEnabled);
+    document.getElementById('sound-alert-preset').value = s.alertPreset;
+    document.getElementById('sound-alert-volume').value = s.alertVolume;
+    document.getElementById('val-alert-volume').textContent = `${Math.round(s.alertVolume * 100)}%`;
+    document.getElementById('alert-audio-status').textContent = s.alertCustomDataUrl
+      ? 'Custom audio file loaded'
+      : 'Using built-in preset';
+
+    // Alerts
+    document.getElementById('alerts-enabled').checked = Boolean(a.enabled);
+    document.getElementById('alerts-locked').checked = Boolean(a.locked);
+    document.getElementById('alerts-duration').value = a.durationSeconds;
+    document.getElementById('val-alerts-duration').textContent = `${a.durationSeconds}s`;
+    document.getElementById('alerts-max-visible').value = a.maxVisible;
+    document.getElementById('val-alerts-max').textContent = String(a.maxVisible);
+    document.getElementById('alerts-alignment').value = a.alignment;
+    document.getElementById('alerts-animation').value = a.animation;
+    document.getElementById('alerts-font-size').value = a.fontSize;
+    document.getElementById('val-alerts-font-size').textContent = `${a.fontSize}px`;
+    document.getElementById('alerts-bg-color').value = a.bgColor;
+    document.getElementById('alerts-bg-opacity').value = a.bgOpacity;
+    document.getElementById('val-alerts-bg-opacity').textContent = `${Math.round(a.bgOpacity * 100)}%`;
+    document.getElementById('alerts-card-radius').value = a.cardRadius;
+    document.getElementById('val-alerts-radius').textContent = `${a.cardRadius}px`;
+
+    const anyUnlocked = !c.locked || !a.locked;
+    document.getElementById('btn-toggle-lock-all').textContent = anyUnlocked
+      ? 'Lock Overlays (Click-Through)'
+      : 'Unlock Overlays (Move / Resize)';
+  }
+
+  function bindStaticControls() {
+    document.getElementById('btn-toggle-lock-all').addEventListener('click', () => {
+      window.overlayAPI.toggleLock('all');
+    });
+
+    document.getElementById('btn-reconnect-all').addEventListener('click', () => {
+      window.overlayAPI.reconnectAll();
+    });
+
+    document.getElementById('btn-test-chat').addEventListener('click', () => {
+      window.overlayAPI.sendTestChat();
+    });
+
+    document.getElementById('btn-reset-chat-bounds').addEventListener('click', () => {
+      window.overlayAPI.resetBounds('chat');
+    });
+
+    document.getElementById('btn-reset-alerts-bounds').addEventListener('click', () => {
+      window.overlayAPI.resetBounds('alerts');
+    });
+
+    document.getElementById('btn-reset-leaderboard').addEventListener('click', () => {
+      window.overlayAPI.resetLeaderboard();
+    });
+
+    const bindCheckbox = (id, builder) => {
+      document.getElementById(id).addEventListener('change', (e) => patchSettings(builder(e.target.checked)));
+    };
+    const bindValue = (id, eventName, builder) => {
+      document.getElementById(id).addEventListener(eventName, (e) => patchSettings(builder(e.target.value)));
+    };
+
+    bindCheckbox('chat-enabled', (v) => ({ chatOverlay: { enabled: v } }));
+    bindCheckbox('chat-locked', (v) => ({ chatOverlay: { locked: v } }));
+    bindValue('global-hotkey', 'change', (v) => ({ hotkey: v.trim() }));
+
+    bindValue('chat-max-messages', 'input', (v) => ({ chatOverlay: { maxMessages: Number(v) } }));
+    bindValue('chat-fade-seconds', 'input', (v) => ({ chatOverlay: { fadeSeconds: Number(v) } }));
+    bindValue('chat-direction', 'change', (v) => ({ chatOverlay: { direction: v } }));
+    bindValue('chat-layout-style', 'change', (v) => ({ chatOverlay: { layoutStyle: v } }));
+    bindValue('chat-animation', 'change', (v) => ({ chatOverlay: { animation: v } }));
+    bindValue('chat-font-family', 'change', (v) => ({ chatOverlay: { fontFamily: v } }));
+    bindValue('chat-font-size', 'input', (v) => ({ chatOverlay: { fontSize: Number(v) } }));
+    bindValue('chat-line-height', 'input', (v) => ({ chatOverlay: { lineHeight: Number(v) } }));
+    bindCheckbox('chat-show-platform', (v) => ({ chatOverlay: { showPlatformIcons: v } }));
+    bindCheckbox('chat-show-badges', (v) => ({ chatOverlay: { showBadges: v } }));
+    bindCheckbox('chat-show-timestamps', (v) => ({ chatOverlay: { showTimestamps: v } }));
+    bindValue('chat-bg-color', 'change', (v) => ({ chatOverlay: { bgColor: v } }));
+    bindValue('chat-bg-opacity', 'input', (v) => ({ chatOverlay: { bgOpacity: Number(v) } }));
+    bindValue('chat-card-radius', 'input', (v) => ({ chatOverlay: { cardRadius: Number(v) } }));
+    bindValue('chat-text-color', 'change', (v) => ({ chatOverlay: { textColor: v } }));
+    bindValue('chat-accent-color', 'change', (v) => ({ chatOverlay: { accentColor: v } }));
+    bindCheckbox('chat-use-platform-color', (v) => ({ chatOverlay: { usePlatformUsernameColor: v } }));
+    bindValue('chat-custom-username-color', 'change', (v) => ({ chatOverlay: { customUsernameColor: v } }));
+
+    bindValue('icon-size', 'input', (v) => ({ chatOverlay: { iconSize: Number(v) } }));
+
+    // Sound controls
+    bindCheckbox('sound-chat-enabled', (v) => ({ sound: { chatEnabled: v } }));
+    bindValue('sound-silence-seconds', 'input', (v) => ({ sound: { silenceSeconds: Number(v) } }));
+    bindValue('sound-chat-preset', 'change', (v) => ({ sound: { chatPreset: v } }));
+    bindValue('sound-chat-volume', 'input', (v) => ({ sound: { chatVolume: Number(v) } }));
+
+    bindCheckbox('sound-alert-enabled', (v) => ({ sound: { alertEnabled: v } }));
+    bindValue('sound-alert-preset', 'change', (v) => ({ sound: { alertPreset: v } }));
+    bindValue('sound-alert-volume', 'input', (v) => ({ sound: { alertVolume: Number(v) } }));
+
+    const bindAudioUpload = (inputId, key) => {
+      document.getElementById(inputId).addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 1536 * 1024) {
+          alert('Custom audio file must be under 1.5 MB.');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          patchSettings({ sound: { [key]: String(reader.result || '') } });
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+
+    bindAudioUpload('sound-chat-file', 'chatCustomDataUrl');
+    bindAudioUpload('sound-alert-file', 'alertCustomDataUrl');
+
+    document.getElementById('btn-clear-chat-audio').addEventListener('click', () => {
+      document.getElementById('sound-chat-file').value = '';
+      patchSettings({ sound: { chatCustomDataUrl: '' } });
+    });
+
+    document.getElementById('btn-clear-alert-audio').addEventListener('click', () => {
+      document.getElementById('sound-alert-file').value = '';
+      patchSettings({ sound: { alertCustomDataUrl: '' } });
+    });
+
+    document.getElementById('btn-test-chat-sound').addEventListener('click', () => {
+      window.SoundEngine.playSound({
+        preset: settings.sound.chatPreset,
+        customDataUrl: settings.sound.chatCustomDataUrl,
+        volume: settings.sound.chatVolume
+      });
+    });
+
+    document.getElementById('btn-test-alert-sound').addEventListener('click', () => {
+      window.SoundEngine.playSound({
+        preset: settings.sound.alertPreset,
+        customDataUrl: settings.sound.alertCustomDataUrl,
+        volume: settings.sound.alertVolume
+      });
+    });
+
+    // Alerts window controls
+    bindCheckbox('alerts-enabled', (v) => ({ alertsOverlay: { enabled: v } }));
+    bindCheckbox('alerts-locked', (v) => ({ alertsOverlay: { locked: v } }));
+    bindValue('alerts-duration', 'input', (v) => ({ alertsOverlay: { durationSeconds: Number(v) } }));
+    bindValue('alerts-max-visible', 'input', (v) => ({ alertsOverlay: { maxVisible: Number(v) } }));
+    bindValue('alerts-alignment', 'change', (v) => ({ alertsOverlay: { alignment: v } }));
+    bindValue('alerts-animation', 'change', (v) => ({ alertsOverlay: { animation: v } }));
+    bindValue('alerts-font-size', 'input', (v) => ({ alertsOverlay: { fontSize: Number(v) } }));
+    bindValue('alerts-bg-color', 'change', (v) => ({ alertsOverlay: { bgColor: v } }));
+    bindValue('alerts-bg-opacity', 'input', (v) => ({ alertsOverlay: { bgOpacity: Number(v) } }));
+    bindValue('alerts-card-radius', 'input', (v) => ({ alertsOverlay: { cardRadius: Number(v) } }));
+  }
+
+  async function init() {
+    populateSoundPresets();
+    bindStaticControls();
+
+    const [loadedSettings, statusState, board, version] = await Promise.all([
+      window.overlayAPI.getSettings(),
+      window.overlayAPI.getConnectorStatus(),
+      window.overlayAPI.getLeaderboard(),
+      window.overlayAPI.getAppVersion()
+    ]);
+
+    if (version) {
+      document.getElementById('app-version').textContent = `v${version}`;
+    }
+
+    settings = loadedSettings || settings;
+    connectorState = statusState || connectorState;
+    leaderboard = board || [];
+
+    syncFormValues();
+    renderPlatforms();
+    renderIconsGrid();
+    renderAlertEvents();
+    renderLeaderboard();
+    renderLogs();
+
+    window.overlayAPI.onSettingsChanged((next) => {
+      const iconsChanged = JSON.stringify(next.icons) !== JSON.stringify(settings.icons);
+      const eventsChanged = JSON.stringify(next.alertsOverlay?.events) !== JSON.stringify(settings.alertsOverlay?.events);
+      settings = next;
+      syncFormValues();
+      if (iconsChanged) {
+        renderPlatforms();
+        renderIconsGrid();
+      }
+      if (eventsChanged) {
+        renderAlertEvents();
+      }
+    });
+
+    window.overlayAPI.onStatusChanged((nextState) => {
+      connectorState = nextState || connectorState;
+      updatePlatformStatusesOnly();
+      renderLogs();
+    });
+
+    window.overlayAPI.onLeaderboardChanged((nextBoard) => {
+      leaderboard = nextBoard || [];
+      renderLeaderboard();
+    });
+  }
+
+  init();
+})();

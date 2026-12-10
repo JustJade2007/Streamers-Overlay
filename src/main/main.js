@@ -1,0 +1,522 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Tray,
+  Menu,
+  globalShortcut,
+  net,
+  nativeImage
+} = require('electron');
+
+const { DEFAULT_SETTINGS, mergeSettings, deepMerge, deepClone } = require('../shared/defaults');
+const { ConnectorManager } = require('../connectors/manager');
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+const ASSETS_ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
+
+let settingsWindow = null;
+let chatWindow = null;
+let alertsWindow = null;
+let tray = null;
+let isQuitting = false;
+let currentSettings = deepClone(DEFAULT_SETTINGS);
+let connectorManager = null;
+let saveBoundsTimers = {};
+
+function getSettingsPath() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function loadSettings() {
+  try {
+    const filePath = getSettingsPath();
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      return mergeSettings(JSON.parse(raw));
+    }
+  } catch (err) {
+    console.error('Failed to load settings, using defaults:', err.message);
+  }
+  return deepClone(DEFAULT_SETTINGS);
+}
+
+function saveSettings(settings) {
+  const filePath = getSettingsPath();
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tempPath = `${filePath}.tmp`;
+  fs.writeFileSync(tempPath, JSON.stringify(settings, null, 2), 'utf8');
+  fs.renameSync(tempPath, filePath);
+}
+
+function broadcast(channel, payload) {
+  for (const win of [settingsWindow, chatWindow, alertsWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
+
+function getAppIcon() {
+  try {
+    if (fs.existsSync(ASSETS_ICON)) {
+      return nativeImage.createFromPath(ASSETS_ICON);
+    }
+  } catch (_) {}
+  return undefined;
+}
+
+function applyOverlayWindowState(win, overlayConfig) {
+  if (!win || win.isDestroyed() || !overlayConfig) return;
+
+  if (overlayConfig.enabled) {
+    if (!win.isVisible()) win.showInactive();
+  } else {
+    if (win.isVisible()) win.hide();
+  }
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  if (overlayConfig.locked) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setFocusable(false);
+  } else {
+    win.setIgnoreMouseEvents(false);
+    win.setFocusable(true);
+  }
+}
+
+function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
+  const bounds = overlayConfig.bounds || { x: 40, y: 100, width: 420, height: 400 };
+  const win = new BrowserWindow({
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: Math.max(220, Math.round(bounds.width)),
+    height: Math.max(140, Math.round(bounds.height)),
+    minWidth: 220,
+    minHeight: 140,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    resizable: false,
+    focusable: !overlayConfig.locked,
+    show: false,
+    icon: getAppIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.loadFile(path.join(__dirname, '..', 'renderer', htmlRelativePath));
+
+  win.once('ready-to-show', () => {
+    applyOverlayWindowState(win, currentSettings[kind]);
+    win.webContents.send('settings:changed', currentSettings);
+  });
+
+  win.on('closed', () => {
+    if (kind === 'chatOverlay') chatWindow = null;
+    if (kind === 'alertsOverlay') alertsWindow = null;
+  });
+
+  return win;
+}
+
+function createSettingsWindow() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show();
+    settingsWindow.focus();
+    return settingsWindow;
+  }
+
+  settingsWindow = new BrowserWindow({
+    width: 1060,
+    height: 750,
+    minWidth: 840,
+    minHeight: 600,
+    title: 'Stream Chat Overlay',
+    backgroundColor: '#0d0f17',
+    autoHideMenuBar: true,
+    icon: getAppIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  settingsWindow.loadFile(path.join(__dirname, '..', 'renderer', 'settings', 'index.html'));
+
+  settingsWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      settingsWindow.hide();
+    }
+  });
+
+  settingsWindow.on('closed', () => {
+    settingsWindow = null;
+  });
+
+  return settingsWindow;
+}
+
+async function fetchKickJson(url) {
+  // Attempt 1: Chromium network stack via Electron net.fetch
+  try {
+    const res = await net.fetch(url, {
+      headers: {
+        Accept: 'application/json, text/plain, */*',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      }
+    });
+    if (res.ok) {
+      const text = await res.text();
+      return JSON.parse(text);
+    }
+  } catch (_) {
+    // Fall back to hidden BrowserWindow if blocked by Cloudflare
+  }
+
+  // Attempt 2: Hidden BrowserWindow fallback
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const helperWin = new BrowserWindow({
+      show: false,
+      width: 400,
+      height: 300,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    });
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (!helperWin.isDestroyed()) {
+        helperWin.destroy();
+      }
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Kick lookup timed out'));
+    }, 15000);
+
+    helperWin.webContents.on('did-finish-load', async () => {
+      if (settled) return;
+      try {
+        const bodyText = await helperWin.webContents.executeJavaScript(
+          'document.body ? document.body.innerText : ""'
+        );
+        const parsed = JSON.parse(bodyText);
+        settled = true;
+        cleanup();
+        resolve(parsed);
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error(`Kick parse failed: ${err.message}`));
+        }
+      }
+    });
+
+    helperWin.webContents.on('did-fail-load', (_e, code, desc) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`Kick load failed (${code}: ${desc})`));
+    });
+
+    helperWin.loadURL(url, {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    });
+  });
+}
+
+function registerHotkey(accelerator) {
+  globalShortcut.unregisterAll();
+  const key = String(accelerator || '').trim();
+  if (!key) return false;
+  try {
+    return globalShortcut.register(key, () => {
+      toggleOverlayLock('all');
+    });
+  } catch (err) {
+    console.warn('Could not register hotkey:', key, err.message);
+    return false;
+  }
+}
+
+function updateSettings(patch) {
+  const previousHotkey = currentSettings.hotkey;
+  currentSettings = mergeSettings(deepMerge(currentSettings, patch));
+  saveSettings(currentSettings);
+
+  if (currentSettings.hotkey !== previousHotkey) {
+    registerHotkey(currentSettings.hotkey);
+  }
+
+  applyOverlayWindowState(chatWindow, currentSettings.chatOverlay);
+  applyOverlayWindowState(alertsWindow, currentSettings.alertsOverlay);
+
+  if (connectorManager) {
+    connectorManager.applyPlatformSettings(currentSettings.platforms);
+  }
+
+  broadcast('settings:changed', currentSettings);
+  rebuildTrayMenu();
+  return currentSettings;
+}
+
+function toggleOverlayLock(target = 'all') {
+  if (target === 'chat') {
+    return updateSettings({ chatOverlay: { locked: !currentSettings.chatOverlay.locked } });
+  }
+  if (target === 'alerts') {
+    return updateSettings({ alertsOverlay: { locked: !currentSettings.alertsOverlay.locked } });
+  }
+  const anyUnlocked = !currentSettings.chatOverlay.locked || !currentSettings.alertsOverlay.locked;
+  const nextLocked = anyUnlocked;
+  return updateSettings({
+    chatOverlay: { locked: nextLocked },
+    alertsOverlay: { locked: nextLocked }
+  });
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const allLocked = currentSettings.chatOverlay.locked && currentSettings.alertsOverlay.locked;
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Open Settings',
+      click: () => createSettingsWindow()
+    },
+    { type: 'separator' },
+    {
+      label: allLocked ? 'Unlock Overlays (Move / Resize)' : 'Lock Overlays (Click-Through)',
+      click: () => toggleOverlayLock('all')
+    },
+    {
+      label: 'Show Chat Overlay',
+      type: 'checkbox',
+      checked: currentSettings.chatOverlay.enabled,
+      click: (item) => updateSettings({ chatOverlay: { enabled: item.checked } })
+    },
+    {
+      label: 'Show Alerts Overlay',
+      type: 'checkbox',
+      checked: currentSettings.alertsOverlay.enabled,
+      click: (item) => updateSettings({ alertsOverlay: { enabled: item.checked } })
+    },
+    { type: 'separator' },
+    {
+      label: 'Reconnect All Platforms',
+      click: () => connectorManager?.reconnectAll(currentSettings.platforms)
+    },
+    {
+      label: 'Quit',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function setupTray() {
+  const icon = getAppIcon() || nativeImage.createEmpty();
+  tray = new Tray(icon);
+  tray.setToolTip('Stream Chat Overlay');
+  tray.on('double-click', () => createSettingsWindow());
+  rebuildTrayMenu();
+}
+
+function getTargetWindowAndKey(target) {
+  if (target === 'alerts') return { win: alertsWindow, key: 'alertsOverlay' };
+  return { win: chatWindow, key: 'chatOverlay' };
+}
+
+function setupIpc() {
+  ipcMain.handle('settings:get', () => currentSettings);
+
+  ipcMain.handle('settings:update', (_event, patch) => updateSettings(patch));
+
+  ipcMain.handle('settings:reset-bounds', (_event, target) => {
+    const key = target === 'alerts' ? 'alertsOverlay' : 'chatOverlay';
+    const defBounds = deepClone(DEFAULT_SETTINGS[key].bounds);
+    const { win } = getTargetWindowAndKey(target);
+    if (win && !win.isDestroyed()) {
+      win.setBounds(defBounds);
+    }
+    return updateSettings({ [key]: { bounds: defBounds } });
+  });
+
+  ipcMain.handle('overlay:toggle-lock', (_event, target) => toggleOverlayLock(target || 'all'));
+
+  ipcMain.handle('overlay:get-bounds', (_event, target) => {
+    const { win, key } = getTargetWindowAndKey(target);
+    if (win && !win.isDestroyed()) {
+      return win.getBounds();
+    }
+    return currentSettings[key].bounds;
+  });
+
+  ipcMain.handle('overlay:set-bounds', (_event, target, bounds) => {
+    const { win, key } = getTargetWindowAndKey(target);
+    if (!bounds || typeof bounds !== 'object') return null;
+
+    const clean = {
+      x: Math.round(Number(bounds.x) || 0),
+      y: Math.round(Number(bounds.y) || 0),
+      width: Math.max(220, Math.round(Number(bounds.width) || 420)),
+      height: Math.max(140, Math.round(Number(bounds.height) || 260))
+    };
+
+    if (win && !win.isDestroyed()) {
+      win.setBounds(clean);
+    }
+
+    currentSettings[key].bounds = clean;
+    clearTimeout(saveBoundsTimers[key]);
+    saveBoundsTimers[key] = setTimeout(() => {
+      saveSettings(currentSettings);
+      broadcast('settings:changed', currentSettings);
+    }, 200);
+
+    return clean;
+  });
+
+  ipcMain.handle('connectors:reconnect', () => {
+    connectorManager?.reconnectAll(currentSettings.platforms);
+    return connectorManager?.getState();
+  });
+
+  ipcMain.handle('connectors:get-status', () => {
+    return connectorManager ? connectorManager.getState() : { statuses: {}, logs: [] };
+  });
+
+  ipcMain.handle('leaderboard:get', () => {
+    return connectorManager ? connectorManager.getLeaderboard() : [];
+  });
+
+  ipcMain.handle('leaderboard:reset', () => {
+    connectorManager?.resetLeaderboard();
+    return [];
+  });
+
+  ipcMain.handle('test:chat', () => {
+    const preview = {
+      id: `preview-${Date.now()}`,
+      platform: 'twitch',
+      username: 'preview_test',
+      displayName: 'Preview Test',
+      color: '#a855f7',
+      badges: ['vip', 'sub'],
+      message: 'Overlay preview message — layout, icons, and sound test.',
+      isAction: false,
+      timestamp: Date.now()
+    };
+    if (chatWindow && !chatWindow.isDestroyed()) {
+      chatWindow.webContents.send('chat:message', preview);
+    }
+    return preview;
+  });
+
+  ipcMain.handle('test:alert', (_event, eventType = 'follow') => {
+    const labels = {
+      follow: 'Followed the channel',
+      sub: 'Subscribed (Tier 1)',
+      gift_sub: 'Gifted 5 subscriptions',
+      donation: 'Sent 500 Bits',
+      raid: 'Raided with 42 viewers'
+    };
+    const preview = {
+      id: `preview-alert-${Date.now()}`,
+      platform: 'twitch',
+      type: eventType,
+      username: 'preview_test',
+      displayName: 'Preview Test',
+      detail: labels[eventType] || 'Event Preview',
+      message: eventType === 'sub' || eventType === 'donation' ? 'Keep up the great stream!' : '',
+      value: 0,
+      timestamp: Date.now()
+    };
+    if (alertsWindow && !alertsWindow.isDestroyed()) {
+      alertsWindow.webContents.send('alert:event', preview);
+    }
+    return preview;
+  });
+
+  ipcMain.handle('app:get-version', () => app.getVersion());
+}
+
+app.on('second-instance', () => {
+  createSettingsWindow();
+});
+
+app.whenReady().then(() => {
+  currentSettings = loadSettings();
+  saveSettings(currentSettings);
+
+  connectorManager = new ConnectorManager({ fetchKickJson });
+  connectorManager.on('chat', (msg) => {
+    if (chatWindow && !chatWindow.isDestroyed()) {
+      chatWindow.webContents.send('chat:message', msg);
+    }
+  });
+  connectorManager.on('alert', (evt) => {
+    if (alertsWindow && !alertsWindow.isDestroyed()) {
+      alertsWindow.webContents.send('alert:event', evt);
+    }
+  });
+  connectorManager.on('status', (state) => {
+    broadcast('connectors:status', state);
+  });
+  connectorManager.on('leaderboard', (board) => {
+    broadcast('leaderboard:changed', board);
+  });
+
+  setupIpc();
+  createSettingsWindow();
+  chatWindow = createOverlayWindow('chatOverlay', 'chat-overlay/index.html', currentSettings.chatOverlay);
+  alertsWindow = createOverlayWindow('alertsOverlay', 'alerts-overlay/index.html', currentSettings.alertsOverlay);
+  setupTray();
+  registerHotkey(currentSettings.hotkey);
+
+  connectorManager.applyPlatformSettings(currentSettings.platforms);
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  connectorManager?.disconnectAll();
+});
+
+app.on('window-all-closed', () => {
+  if (isQuitting) app.quit();
+});

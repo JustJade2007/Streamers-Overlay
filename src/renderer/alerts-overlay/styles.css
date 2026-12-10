@@ -1,0 +1,129 @@
+:root {
+  --alert-size: 15px;
+  --alert-bg: rgba(17, 19, 29, 0.88);
+  --alert-radius: 12px;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #f3f4f6;
+  user-select: none;
+}
+
+body.is-unlocked .alerts-container {
+  padding-top: 42px;
+}
+
+.alerts-container {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.alerts-container.align-top {
+  justify-content: flex-start;
+}
+
+.alerts-container.align-bottom {
+  justify-content: flex-end;
+}
+
+.alert-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--alert-bg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 4px solid var(--event-color, #22c55e);
+  border-radius: var(--alert-radius);
+  padding: 11px 14px;
+  font-size: var(--alert-size);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(8px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.alert-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.alert-badge-tag {
+  font-size: 0.72em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--event-color, #22c55e);
+}
+
+.alert-body {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.alert-user {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.alert-detail {
+  color: #d1d5db;
+  font-size: 0.92em;
+}
+
+.alert-message {
+  margin-top: 5px;
+  font-size: 0.88em;
+  color: #cbd5e1;
+  font-style: italic;
+}
+
+.alert-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--event-color, #22c55e);
+  opacity: 0.85;
+  transform-origin: left center;
+  animation: alert-countdown var(--alert-duration, 6s) linear forwards;
+}
+
+@keyframes alert-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.anim-slide .alert-card.entering {
+  opacity: 0;
+  transform: translateX(22px);
+}
+
+.anim-fade .alert-card.entering {
+  opacity: 0;
+}
+
+.anim-pop .alert-card.entering {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+.alert-card.leaving {
+  opacity: 0 !important;
+  transform: translateY(-6px);
+}

@@ -1,0 +1,40 @@
+# Dependencies & builds
+node_modules/
+dist/
+out/
+build/
+
+# Logs & runtime artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local configs, environment variables & keys
+.env
+.env.*
+*.local.json
+settings.json
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+
+# AI / assistant config directories
+.gemini/
+.antigravity/
+.cursor/
+.claude/
+.windsurf/
+.aider*
+.copilot/
+.agent/

@@ -1,0 +1,231 @@
+'use strict';
+
+const { EventEmitter } = require('events');
+const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
+
+function extractTikTokBadges(data, streamerUsername) {
+  const badges = [];
+  const seen = new Set();
+  const user = data?.user || {};
+  const identity = data?.userIdentity || {};
+  const uname = String(user.uniqueId || user.displayId || '').toLowerCase();
+
+  const add = (b) => {
+    if (!seen.has(b)) {
+      seen.add(b);
+      badges.push(b);
+    }
+  };
+
+  if (identity.isAnchor || (streamerUsername && uname === streamerUsername.toLowerCase())) {
+    add('broadcaster');
+  }
+  if (identity.isModeratorOfAnchor || user.userAttr?.isAdmin || user.userAttr?.isChannelAdmin) {
+    add('mod');
+  }
+  if (identity.isSubscriberOfAnchor || user.subscribeInfo?.isSubscribed) {
+    add('sub');
+  }
+  if (user.verified) {
+    add('verified');
+  }
+  if (Number(user.topVipNo || 0) > 0) {
+    add('vip');
+  }
+  if (Number(data?.topGifterRank || 0) > 0 && Number(data?.topGifterRank) <= 3) {
+    add('top_donator');
+  }
+
+  return badges;
+}
+
+class TikTokConnector extends EventEmitter {
+  constructor() {
+    super();
+    this.client = null;
+    this.username = '';
+    this.stopped = true;
+    this.retryTimer = null;
+  }
+
+  _emitStatus(state, message) {
+    this.emit('status', { platform: 'tiktok', state, message });
+  }
+
+  connect(username) {
+    const clean = String(username || '').trim().replace(/^@/, '');
+    this.disconnect();
+
+    if (!clean) {
+      this._emitStatus('idle', 'Disabled');
+      return;
+    }
+
+    this.username = clean;
+    this.stopped = false;
+    this._startConnection();
+  }
+
+  _startConnection() {
+    if (this.stopped) return;
+    this._emitStatus('connecting', `Connecting to @${this.username} on TikTok LIVE...`);
+
+    const client = new TikTokLiveConnection(this.username, {
+      processInitialData: false,
+      enableExtendedGiftInfo: true
+    });
+    this.client = client;
+
+    client.on(WebcastEvent.CHAT, (data) => {
+      if (this.stopped || client !== this.client) return;
+      const user = data?.user || {};
+      const uname = user.uniqueId || user.displayId || user.nickname || 'tiktok_user';
+      const displayName = user.nickname || uname;
+
+      this.emit('chat', {
+        id: data?.common?.msgId || `tt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        platform: 'tiktok',
+        username: uname,
+        displayName,
+        color: '',
+        badges: extractTikTokBadges(data, this.username),
+        message: data?.content || data?.comment || '',
+        isAction: false,
+        timestamp: Date.now()
+      });
+    });
+
+    client.on(WebcastEvent.GIFT, (data) => {
+      if (this.stopped || client !== this.client) return;
+      const giftType = data?.gift?.type ?? data?.giftType;
+      const repeatEnd = Boolean(data?.repeatEnd);
+      // Avoid flooding alerts mid-streak; emit when non-streak or streak ends
+      if (giftType === 1 && !repeatEnd) return;
+
+      const user = data?.user || {};
+      const uname = user.uniqueId || user.displayId || user.nickname || 'tiktok_gifter';
+      const displayName = user.nickname || uname;
+      const giftName = data?.gift?.name || data?.extendedGiftInfo?.name || 'Gift';
+      const count = Number(data?.repeatCount || 1);
+      const unitDiamonds = Number(data?.gift?.diamondCount || data?.extendedGiftInfo?.diamond_count || 1);
+      const totalDiamonds = unitDiamonds * count;
+
+      this.emit('alert', {
+        id: `tt-gift-${data?.common?.msgId || Date.now()}`,
+        platform: 'tiktok',
+        type: 'donation',
+        username: uname,
+        displayName,
+        detail: `${count}x ${giftName} (${totalDiamonds} diamonds)`,
+        message: '',
+        value: totalDiamonds,
+        timestamp: Date.now()
+      });
+    });
+
+    client.on(WebcastEvent.FOLLOW, (data) => {
+      if (this.stopped || client !== this.client) return;
+      const user = data?.user || {};
+      const uname = user.uniqueId || user.displayId || user.nickname || 'new_follower';
+      const displayName = user.nickname || uname;
+
+      this.emit('alert', {
+        id: `tt-follow-${data?.common?.msgId || Date.now()}`,
+        platform: 'tiktok',
+        type: 'follow',
+        username: uname,
+        displayName,
+        detail: 'Followed on TikTok',
+        message: '',
+        value: 0,
+        timestamp: Date.now()
+      });
+    });
+
+    client.on(WebcastEvent.SUB_NOTIFY, (data) => {
+      if (this.stopped || client !== this.client) return;
+      const user = data?.user || {};
+      const uname = user.uniqueId || user.displayId || user.nickname || 'subscriber';
+      const displayName = user.nickname || uname;
+      const months = Number(data?.subMonth || 1);
+
+      this.emit('alert', {
+        id: `tt-sub-${data?.common?.msgId || Date.now()}`,
+        platform: 'tiktok',
+        type: 'sub',
+        username: uname,
+        displayName,
+        detail: months > 1 ? `Subscribed (${months} months)` : 'New TikTok Subscriber',
+        message: '',
+        value: 500,
+        timestamp: Date.now()
+      });
+    });
+
+    client.on(WebcastEvent.STREAM_END, () => {
+      if (this.stopped || client !== this.client) return;
+      this._scheduleRetry('offline', 'TikTok LIVE ended — checking again in 30s');
+    });
+
+    client.on(ControlEvent.DISCONNECTED, () => {
+      if (!this.stopped && client === this.client) {
+        this._scheduleRetry('reconnecting', 'Disconnected from TikTok LIVE — retrying in 30s');
+      }
+    });
+
+    client.on(ControlEvent.ERROR, (err) => {
+      if (!this.stopped && client === this.client) {
+        const msg = err?.message || String(err || 'Unknown error');
+        this._emitStatus('reconnecting', `TikTok notice: ${msg}`);
+      }
+    });
+
+    client.connect()
+      .then((state) => {
+        if (this.stopped || client !== this.client) return;
+        this._emitStatus('connected', `Connected to @${this.username} (Room ${state?.roomId || 'live'})`);
+      })
+      .catch((err) => {
+        if (this.stopped || client !== this.client) return;
+        const msg = err?.message || String(err || 'Offline');
+        const isOffline = /offline|not found|not live|room_id/i.test(msg);
+        this._scheduleRetry(
+          isOffline ? 'offline' : 'reconnecting',
+          isOffline ? `@${this.username} is offline — checking every 30s` : `TikTok connect failed (${msg}) — retrying in 30s`
+        );
+      });
+  }
+
+  _scheduleRetry(state, message) {
+    if (this.stopped) return;
+    clearTimeout(this.retryTimer);
+    if (this.client) {
+      try {
+        this.client.removeAllListeners();
+        this.client.disconnect();
+      } catch (_) {}
+      this.client = null;
+    }
+    this._emitStatus(state, message);
+    this.retryTimer = setTimeout(() => this._startConnection(), 30000);
+  }
+
+  disconnect() {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (this.client) {
+      try {
+        this.client.removeAllListeners();
+        this.client.disconnect();
+      } catch (_) {}
+      this.client = null;
+    }
+    this._emitStatus('idle', 'Disconnected');
+  }
+}
+
+module.exports = {
+  TikTokConnector,
+  extractTikTokBadges
+};
