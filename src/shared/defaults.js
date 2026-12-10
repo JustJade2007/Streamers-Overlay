@@ -158,6 +158,20 @@ const DEFAULT_SETTINGS = {
       donation: { enabled: true, color: '#f59e0b', label: 'Support' },
       raid: { enabled: true, color: '#38bdf8', label: 'Raid / Host' }
     }
+  },
+  viewersOverlay: {
+    enabled: true,
+    locked: true,
+    bounds: { x: 40, y: 40, width: 360, height: 84 },
+    layout: 'horizontal',
+    showTotal: true,
+    showZeroWhenOffline: true,
+    fontSize: 15,
+    iconSize: 18,
+    bgColor: '#0e1018',
+    bgOpacity: 0.78,
+    cardRadius: 10,
+    textColor: '#f3f4f6'
   }
 };
 

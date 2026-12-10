@@ -139,6 +139,16 @@ function parseKickPusherFrame(rawJson) {
   return { chats, alerts, event: evt };
 }
 
+function parseKickChannelViewers(channelInfo) {
+  const ls = channelInfo?.livestream;
+  if (!ls) return { live: false, viewers: 0 };
+  const live = Boolean(ls.is_live !== false);
+  return {
+    live,
+    viewers: live ? Math.max(0, Number(ls.viewer_count) || 0) : 0
+  };
+}
+
 class KickConnector extends EventEmitter {
   constructor(options = {}) {
     super();
@@ -158,10 +168,28 @@ class KickConnector extends EventEmitter {
     this.reconnectAttempts = 0;
     this.reconnectTimer = null;
     this.pingTimer = null;
+    this.viewerTimer = null;
   }
 
   _emitStatus(state, message) {
     this.emit('status', { platform: 'kick', state, message });
+  }
+
+  async _refreshViewers() {
+    if (this.stopped || !this.slug) return;
+    try {
+      const channelInfo = await this.fetchJson(
+        `https://kick.com/api/v2/channels/${encodeURIComponent(this.slug)}`
+      );
+      if (this.stopped) return;
+      const parsed = parseKickChannelViewers(channelInfo);
+      this.emit('viewers', { platform: 'kick', live: parsed.live, viewers: parsed.viewers });
+    } catch (_) {}
+  }
+
+  _startViewerPolling() {
+    clearInterval(this.viewerTimer);
+    this.viewerTimer = setInterval(() => this._refreshViewers(), 20000);
   }
 
   async connect(username) {
@@ -200,7 +228,11 @@ class KickConnector extends EventEmitter {
       return;
     }
 
+    const parsedViewers = parseKickChannelViewers(channelInfo);
+    this.emit('viewers', { platform: 'kick', live: parsedViewers.live, viewers: parsedViewers.viewers });
+
     this._openSocket(chatroomId, channelId);
+    this._startViewerPolling();
   }
 
   _openSocket(chatroomId, channelId) {
@@ -275,8 +307,10 @@ class KickConnector extends EventEmitter {
     this.stopped = true;
     clearTimeout(this.reconnectTimer);
     clearInterval(this.pingTimer);
+    clearInterval(this.viewerTimer);
     this.reconnectTimer = null;
     this.pingTimer = null;
+    this.viewerTimer = null;
     if (this.ws) {
       try {
         this.ws.removeAllListeners();
@@ -284,6 +318,7 @@ class KickConnector extends EventEmitter {
       } catch (_) {}
       this.ws = null;
     }
+    this.emit('viewers', { platform: 'kick', live: false, viewers: null });
     this._emitStatus('idle', 'Disconnected');
   }
 }
@@ -292,5 +327,6 @@ module.exports = {
   KickConnector,
   cleanKickMessage,
   mapKickBadges,
-  parseKickPusherFrame
+  parseKickPusherFrame,
+  parseKickChannelViewers
 };

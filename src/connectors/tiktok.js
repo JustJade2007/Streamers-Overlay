@@ -39,6 +39,13 @@ function extractTikTokBadges(data, streamerUsername) {
   return badges;
 }
 
+function parseTikTokRoomViewers(data) {
+  if (!data || typeof data !== 'object') return 0;
+  const raw = data.viewerCount ?? data.total ?? data.user_count ?? 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+}
+
 class TikTokConnector extends EventEmitter {
   constructor() {
     super();
@@ -162,13 +169,24 @@ class TikTokConnector extends EventEmitter {
       });
     });
 
+    client.on(WebcastEvent.ROOM_USER, (data) => {
+      if (this.stopped || client !== this.client) return;
+      this.emit('viewers', {
+        platform: 'tiktok',
+        live: true,
+        viewers: parseTikTokRoomViewers(data)
+      });
+    });
+
     client.on(WebcastEvent.STREAM_END, () => {
       if (this.stopped || client !== this.client) return;
+      this.emit('viewers', { platform: 'tiktok', live: false, viewers: 0 });
       this._scheduleRetry('offline', 'TikTok LIVE ended — checking again in 30s');
     });
 
     client.on(ControlEvent.DISCONNECTED, () => {
       if (!this.stopped && client === this.client) {
+        this.emit('viewers', { platform: 'tiktok', live: false, viewers: 0 });
         this._scheduleRetry('reconnecting', 'Disconnected from TikTok LIVE — retrying in 30s');
       }
     });
@@ -183,12 +201,15 @@ class TikTokConnector extends EventEmitter {
     client.connect()
       .then((state) => {
         if (this.stopped || client !== this.client) return;
+        const initialCount = parseTikTokRoomViewers(state?.roomInfo);
+        this.emit('viewers', { platform: 'tiktok', live: true, viewers: initialCount });
         this._emitStatus('connected', `Connected to @${this.username} (Room ${state?.roomId || 'live'})`);
       })
       .catch((err) => {
         if (this.stopped || client !== this.client) return;
         const msg = err?.message || String(err || 'Offline');
         const isOffline = /offline|not found|not live|room_id/i.test(msg);
+        this.emit('viewers', { platform: 'tiktok', live: false, viewers: 0 });
         this._scheduleRetry(
           isOffline ? 'offline' : 'reconnecting',
           isOffline ? `@${this.username} is offline — checking every 30s` : `TikTok connect failed (${msg}) — retrying in 30s`
@@ -221,11 +242,13 @@ class TikTokConnector extends EventEmitter {
       } catch (_) {}
       this.client = null;
     }
+    this.emit('viewers', { platform: 'tiktok', live: false, viewers: null });
     this._emitStatus('idle', 'Disconnected');
   }
 }
 
 module.exports = {
   TikTokConnector,
-  extractTikTokBadges
+  extractTikTokBadges,
+  parseTikTokRoomViewers
 };

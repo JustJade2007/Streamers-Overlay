@@ -8,6 +8,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 - **Click-Through Overlay Windows**:
   - **Chat Overlay**: Always-on-top, transparent, movable, resizable, and click-through locked by default.
   - **Alerts Window**: Separate always-on-top, transparent window for followers, subscribers, gifted subs, donations/bits/gifts/Super Chats, and raids/hosts.
+  - **Viewer Count Overlay**: Transparent pill bar showing live viewer counts per connected platform (summing concurrent YouTube streams together) plus an optional combined total.
   - Toggle lock/unlock anytime via the system tray, Settings window, or global hotkey (`Ctrl+Shift+L` by default).
 - **Custom Icons & Badges**: Built-in crisp SVG icons for all 4 platforms plus `Broadcaster`, `Moderator`, `VIP`, `Subscriber`, `Founder`, `Top Donator`, and `Verified` badges—each customizable in color, visibility, size, or replaceable with your own PNG/SVG/GIF image.
 - **Customizable Chat Lifecycle & Styling**: Configure max visible messages, auto-fade duration, flow direction, layout style (`Cards`, `Compact`, `Minimal`), animation, fonts, colors, opacity, and corner radius.
@@ -15,7 +16,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 
 ## Running the App
 
-- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.3.exe` (or double-click `Launch-StreamChatOverlay.bat`).
+- **Portable Executable**: Run `dist\StreamChatOverlay-0.1.4.exe` (or double-click `Launch-StreamChatOverlay.bat`).
 - **From Source**:
   ```bash
   npm install
@@ -28,7 +29,7 @@ A keyless, customizable Windows desktop overlay for unified **Twitch, Kick, YouT
 npm run build
 ```
 
-This generates `dist\StreamChatOverlay-0.1.3.exe`.
+This generates `dist\StreamChatOverlay-0.1.4.exe`.
 
 ## Running Tests
 

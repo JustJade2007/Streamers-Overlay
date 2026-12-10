@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.4] - 2026-12-10
+### Added
+- Transparent, movable, click-through **Viewer Count Overlay** displaying live viewer counts for each connected source (Twitch, Kick, YouTube, TikTok) plus an optional combined total.
+- Keyless viewer count polling across all 4 platforms, automatically summing concurrent YouTube live streams (e.g., Landscape + Portrait) into a combined YouTube count.
+- **Viewer Count** settings tab and system tray visibility toggle.
+
 ## [0.1.3] - 2026-12-10
 ### Changed
 - Reduced YouTube Live Chat latency from ~10s to a 1.0s default (configurable `0.5s`–`5.0s` in **Connections -> YouTube Poll Speed**), switched YouTube chat polling from buffered "Top chat" to unfiltered "Live chat", parallelized stream discovery fetches, and added short retry backoff on transient errors.

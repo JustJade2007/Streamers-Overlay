@@ -1,6 +1,6 @@
 {
   "name": "stream-chat-overlay",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Keyless multi-platform stream chat and alerts desktop overlay for Twitch, Kick, YouTube, and TikTok",
   "main": "src/main/main.js",
   "scripts": {

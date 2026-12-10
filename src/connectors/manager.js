@@ -32,6 +32,13 @@ class ConnectorManager extends EventEmitter {
       tiktok: ''
     };
 
+    this.viewers = {
+      twitch: { viewers: null, live: false },
+      kick: { viewers: null, live: false },
+      youtube: { viewers: null, live: false, streamCount: 0 },
+      tiktok: { viewers: null, live: false }
+    };
+
     this.logs = [];
     this._bindEvents();
   }
@@ -80,6 +87,15 @@ class ConnectorManager extends EventEmitter {
         }
         this.emit('alert', alertEvt);
       });
+
+      conn.on('viewers', (v) => {
+        this.viewers[platform] = {
+          viewers: v?.viewers ?? null,
+          live: Boolean(v?.live),
+          ...(v?.streamCount !== undefined ? { streamCount: v.streamCount } : {})
+        };
+        this.emit('viewers', this.getViewers());
+      });
     }
   }
 
@@ -98,9 +114,33 @@ class ConnectorManager extends EventEmitter {
           this.connectors[platform].connect(targetUser);
         } else {
           this.connectors[platform].disconnect();
+          this.viewers[platform] = {
+            viewers: null,
+            live: false,
+            ...(platform === 'youtube' ? { streamCount: 0 } : {})
+          };
+          this.emit('viewers', this.getViewers());
         }
       }
     }
+  }
+
+  getViewers() {
+    let total = 0;
+    for (const entry of Object.values(this.viewers)) {
+      if (typeof entry.viewers === 'number' && Number.isFinite(entry.viewers) && entry.viewers > 0) {
+        total += entry.viewers;
+      }
+    }
+    return {
+      platforms: {
+        twitch: { ...this.viewers.twitch },
+        kick: { ...this.viewers.kick },
+        youtube: { ...this.viewers.youtube },
+        tiktok: { ...this.viewers.tiktok }
+      },
+      total
+    };
   }
 
   reconnectAll(platformsSettings) {

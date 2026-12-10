@@ -5,7 +5,7 @@
    * Manages unlocked overlay drag-to-move and 8-direction resize handles
    * communicating exact bounds to Electron main process.
    */
-  function initOverlayChrome(target, labelText) {
+  function initOverlayChrome(target, labelText, options = {}) {
     const chrome = document.createElement('div');
     chrome.className = 'overlay-chrome';
     chrome.innerHTML = `
@@ -73,8 +73,8 @@
         b.y += dy;
       } else {
         const dir = activeOp.dir;
-        const minW = 240;
-        const minH = 160;
+        const minW = options.minWidth || 240;
+        const minH = options.minHeight || 160;
 
         if (dir.includes('e')) {
           b.width = Math.max(minW, b.width + dx);

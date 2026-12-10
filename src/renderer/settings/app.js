@@ -5,6 +5,7 @@
   let settings = window.OverlayDefaults.deepClone(window.OverlayDefaults.DEFAULT_SETTINGS);
   let connectorState = { statuses: {}, logs: [] };
   let leaderboard = [];
+  let viewerState = { platforms: {}, total: 0 };
 
   const PLATFORM_META = [
     {
@@ -474,10 +475,78 @@
     document.getElementById('alerts-card-radius').value = a.cardRadius;
     document.getElementById('val-alerts-radius').textContent = `${a.cardRadius}px`;
 
-    const anyUnlocked = !c.locked || !a.locked;
+    const anyUnlocked = !c.locked || !a.locked || !settings.viewersOverlay?.locked;
     document.getElementById('btn-toggle-lock-all').textContent = anyUnlocked
       ? 'Lock Overlays (Click-Through)'
       : 'Unlock Overlays (Move / Resize)';
+
+    // Viewer Count tab
+    const v = settings.viewersOverlay || {};
+    document.getElementById('viewers-enabled').checked = Boolean(v.enabled);
+    document.getElementById('viewers-locked').checked = Boolean(v.locked);
+    document.getElementById('viewers-layout').value = v.layout || 'horizontal';
+    document.getElementById('viewers-show-total').checked = Boolean(v.showTotal);
+    document.getElementById('viewers-show-zero').checked = Boolean(v.showZeroWhenOffline);
+    document.getElementById('viewers-font-size').value = v.fontSize || 15;
+    document.getElementById('val-viewers-font-size').textContent = `${v.fontSize || 15}px`;
+    document.getElementById('viewers-icon-size').value = v.iconSize || 18;
+    document.getElementById('val-viewers-icon-size').textContent = `${v.iconSize || 18}px`;
+    document.getElementById('viewers-bg-color').value = v.bgColor || '#0e1018';
+    document.getElementById('viewers-bg-opacity').value = v.bgOpacity ?? 0.78;
+    document.getElementById('val-viewers-bg-opacity').textContent = `${Math.round((v.bgOpacity ?? 0.78) * 100)}%`;
+    document.getElementById('viewers-card-radius').value = v.cardRadius ?? 10;
+    document.getElementById('val-viewers-radius').textContent = `${v.cardRadius ?? 10}px`;
+    document.getElementById('viewers-text-color').value = v.textColor || '#f3f4f6';
+  }
+
+  function renderViewersReadout() {
+    const el = document.getElementById('viewers-live-readout');
+    if (!el) return;
+    el.innerHTML = '';
+
+    const enabled = PLATFORM_META.filter((m) => {
+      const cfg = settings.platforms?.[m.id];
+      return Boolean(cfg?.enabled && String(cfg?.username || '').trim());
+    });
+
+    if (enabled.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No connected sources enabled yet.';
+      el.appendChild(empty);
+      return;
+    }
+
+    for (const meta of enabled) {
+      const entry = viewerState.platforms?.[meta.id] || { viewers: null, live: false };
+      const row = document.createElement('div');
+      row.className = 'leader-row';
+
+      const left = document.createElement('span');
+      const streamNote = meta.id === 'youtube' && entry.streamCount > 1
+        ? ` (${entry.streamCount} streams combined)`
+        : '';
+      left.textContent = `${meta.name}${streamNote}`;
+
+      const right = document.createElement('strong');
+      right.textContent = entry.live
+        ? `${(entry.viewers || 0).toLocaleString()} watching`
+        : 'Offline (0)';
+
+      row.appendChild(left);
+      row.appendChild(right);
+      el.appendChild(row);
+    }
+
+    const totalRow = document.createElement('div');
+    totalRow.className = 'leader-row';
+    const totalLeft = document.createElement('strong');
+    totalLeft.textContent = 'Combined Total';
+    const totalRight = document.createElement('strong');
+    totalRight.textContent = `${(viewerState.total || 0).toLocaleString()} watching`;
+    totalRow.appendChild(totalLeft);
+    totalRow.appendChild(totalRight);
+    el.appendChild(totalRow);
   }
 
   function bindStaticControls() {
@@ -499,6 +568,10 @@
 
     document.getElementById('btn-reset-alerts-bounds').addEventListener('click', () => {
       window.overlayAPI.resetBounds('alerts');
+    });
+
+    document.getElementById('btn-reset-viewers-bounds').addEventListener('click', () => {
+      window.overlayAPI.resetBounds('viewers');
     });
 
     document.getElementById('btn-reset-leaderboard').addEventListener('click', () => {
@@ -603,16 +676,30 @@
     bindValue('alerts-bg-color', 'change', (v) => ({ alertsOverlay: { bgColor: v } }));
     bindValue('alerts-bg-opacity', 'input', (v) => ({ alertsOverlay: { bgOpacity: Number(v) } }));
     bindValue('alerts-card-radius', 'input', (v) => ({ alertsOverlay: { cardRadius: Number(v) } }));
+
+    // Viewer count controls
+    bindCheckbox('viewers-enabled', (v) => ({ viewersOverlay: { enabled: v } }));
+    bindCheckbox('viewers-locked', (v) => ({ viewersOverlay: { locked: v } }));
+    bindValue('viewers-layout', 'change', (v) => ({ viewersOverlay: { layout: v } }));
+    bindCheckbox('viewers-show-total', (v) => ({ viewersOverlay: { showTotal: v } }));
+    bindCheckbox('viewers-show-zero', (v) => ({ viewersOverlay: { showZeroWhenOffline: v } }));
+    bindValue('viewers-font-size', 'input', (v) => ({ viewersOverlay: { fontSize: Number(v) } }));
+    bindValue('viewers-icon-size', 'input', (v) => ({ viewersOverlay: { iconSize: Number(v) } }));
+    bindValue('viewers-bg-color', 'change', (v) => ({ viewersOverlay: { bgColor: v } }));
+    bindValue('viewers-bg-opacity', 'input', (v) => ({ viewersOverlay: { bgOpacity: Number(v) } }));
+    bindValue('viewers-card-radius', 'input', (v) => ({ viewersOverlay: { cardRadius: Number(v) } }));
+    bindValue('viewers-text-color', 'change', (v) => ({ viewersOverlay: { textColor: v } }));
   }
 
   async function init() {
     populateSoundPresets();
     bindStaticControls();
 
-    const [loadedSettings, statusState, board, version] = await Promise.all([
+    const [loadedSettings, statusState, board, viewers, version] = await Promise.all([
       window.overlayAPI.getSettings(),
       window.overlayAPI.getConnectorStatus(),
       window.overlayAPI.getLeaderboard(),
+      window.overlayAPI.getViewers(),
       window.overlayAPI.getAppVersion()
     ]);
 
@@ -623,6 +710,7 @@
     settings = loadedSettings || settings;
     connectorState = statusState || connectorState;
     leaderboard = board || [];
+    viewerState = viewers || viewerState;
 
     syncFormValues();
     renderPlatforms();
@@ -630,12 +718,17 @@
     renderAlertEvents();
     renderLeaderboard();
     renderLogs();
+    renderViewersReadout();
 
     window.overlayAPI.onSettingsChanged((next) => {
       const iconsChanged = JSON.stringify(next.icons) !== JSON.stringify(settings.icons);
       const eventsChanged = JSON.stringify(next.alertsOverlay?.events) !== JSON.stringify(settings.alertsOverlay?.events);
+      const platformsChanged = JSON.stringify(next.platforms) !== JSON.stringify(settings.platforms);
       settings = next;
       syncFormValues();
+      if (platformsChanged) {
+        renderViewersReadout();
+      }
       if (iconsChanged) {
         renderPlatforms();
         renderIconsGrid();
@@ -654,6 +747,11 @@
     window.overlayAPI.onLeaderboardChanged((nextBoard) => {
       leaderboard = nextBoard || [];
       renderLeaderboard();
+    });
+
+    window.overlayAPI.onViewersChanged((nextViewers) => {
+      viewerState = nextViewers || viewerState;
+      renderViewersReadout();
     });
   }
 

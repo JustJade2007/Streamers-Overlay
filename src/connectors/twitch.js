@@ -199,6 +199,15 @@ function handleIrcMessage(parsed) {
   return { chats, alerts };
 }
 
+function parseTwitchGqlViewers(json) {
+  const stream = json?.data?.user?.stream;
+  if (!stream) return { live: false, viewers: 0 };
+  return {
+    live: true,
+    viewers: Math.max(0, Number(stream.viewersCount) || 0)
+  };
+}
+
 class TwitchConnector extends EventEmitter {
   constructor() {
     super();
@@ -208,10 +217,39 @@ class TwitchConnector extends EventEmitter {
     this.reconnectAttempts = 0;
     this.reconnectTimer = null;
     this.pingTimer = null;
+    this.viewerTimer = null;
   }
 
   _emitStatus(state, message) {
     this.emit('status', { platform: 'twitch', state, message });
+  }
+
+  async _fetchViewers() {
+    if (this.stopped || !this.channel) return;
+    try {
+      const res = await fetch('https://gql.twitch.tv/gql', {
+        method: 'POST',
+        headers: {
+          'Client-Id': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          query: 'query($login:String!){user(login:$login){stream{viewersCount}}}',
+          variables: { login: this.channel }
+        })
+      });
+      if (!res.ok || this.stopped) return;
+      const json = await res.json();
+      if (this.stopped) return;
+      const parsed = parseTwitchGqlViewers(json);
+      this.emit('viewers', { platform: 'twitch', live: parsed.live, viewers: parsed.viewers });
+    } catch (_) {}
+  }
+
+  _startViewerPolling() {
+    clearInterval(this.viewerTimer);
+    this._fetchViewers();
+    this.viewerTimer = setInterval(() => this._fetchViewers(), 15000);
   }
 
   connect(username) {
@@ -227,6 +265,7 @@ class TwitchConnector extends EventEmitter {
     this.stopped = false;
     this.reconnectAttempts = 0;
     this._openSocket();
+    this._startViewerPolling();
   }
 
   _openSocket() {
@@ -313,8 +352,10 @@ class TwitchConnector extends EventEmitter {
     this.stopped = true;
     clearTimeout(this.reconnectTimer);
     clearInterval(this.pingTimer);
+    clearInterval(this.viewerTimer);
     this.reconnectTimer = null;
     this.pingTimer = null;
+    this.viewerTimer = null;
     if (this.ws) {
       try {
         this.ws.removeAllListeners();
@@ -322,6 +363,7 @@ class TwitchConnector extends EventEmitter {
       } catch (_) {}
       this.ws = null;
     }
+    this.emit('viewers', { platform: 'twitch', live: false, viewers: null });
     this._emitStatus('idle', 'Disconnected');
   }
 }
@@ -330,5 +372,6 @@ module.exports = {
   TwitchConnector,
   parseIrcLine,
   mapTwitchBadges,
-  handleIrcMessage
+  handleIrcMessage,
+  parseTwitchGqlViewers
 };

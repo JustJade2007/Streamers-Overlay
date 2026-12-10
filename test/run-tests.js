@@ -3,15 +3,18 @@
 const assert = require('assert');
 const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
 const { DonatorTracker } = require('../src/core/donatorTracker');
-const { parseIrcLine, handleIrcMessage } = require('../src/connectors/twitch');
-const { parseKickPusherFrame } = require('../src/connectors/kick');
+const { parseIrcLine, handleIrcMessage, parseTwitchGqlViewers } = require('../src/connectors/twitch');
+const { parseKickPusherFrame, parseKickChannelViewers } = require('../src/connectors/kick');
 const {
   YouTubeConnector,
   parseYouTubeActions,
   extractLiveStreamsFromHtml,
   extractLiveChatContinuation,
+  parseViewerCountString,
+  parseYouTubeViewersFromMetadata,
   isPortraitTitle
 } = require('../src/connectors/youtube');
+const { parseTikTokRoomViewers } = require('../src/connectors/tiktok');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
 
 let passed = 0;
@@ -27,6 +30,8 @@ test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
     assert.strictEqual(DEFAULT_SETTINGS.platforms[platform].username, '');
   }
   assert.strictEqual(DEFAULT_SETTINGS.platforms.youtube.pollIntervalMs, 1000);
+  assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.enabled, true);
+  assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.showTotal, true);
 });
 
 test('mergeSettings preserves defaults when given partial overrides', () => {
@@ -268,8 +273,8 @@ test('extractLiveStreamsFromHtml detects both landscape and Portrait streams whi
   const streams = extractLiveStreamsFromHtml(html);
 
   assert.strictEqual(streams.length, 2);
-  assert.deepStrictEqual(streams[0], { videoId: 'LIVE_LAND_1', title: 'Main Gaming Stream', isPortrait: false });
-  assert.deepStrictEqual(streams[1], { videoId: 'LIVE_PORT_2', title: 'Gaming (portrait) Vertical View', isPortrait: true });
+  assert.deepStrictEqual(streams[0], { videoId: 'LIVE_LAND_1', title: 'Main Gaming Stream', isPortrait: false, viewers: 0 });
+  assert.deepStrictEqual(streams[1], { videoId: 'LIVE_PORT_2', title: 'Gaming (portrait) Vertical View', isPortrait: true, viewers: 0 });
   assert.strictEqual(isPortraitTitle('My Stream - Portrait'), true);
   assert.strictEqual(isPortraitTitle('My Stream - Landscape'), false);
 });
@@ -362,6 +367,52 @@ test('SilenceAwareChime fires only after silence threshold and resets timer on a
   assert.strictEqual(chime.shouldPlay(105000), false); // 5s later -> suppressed
   assert.strictEqual(chime.shouldPlay(120000), false); // 15s since previous -> suppressed
   assert.strictEqual(chime.shouldPlay(140000), true);  // 20s since previous -> plays!
+});
+
+test('Viewer parsers handle Twitch, Kick, TikTok, and summed YouTube multi-streams', () => {
+  assert.deepStrictEqual(
+    parseTwitchGqlViewers({ data: { user: { stream: { viewersCount: 342 } } } }),
+    { live: true, viewers: 342 }
+  );
+  assert.deepStrictEqual(
+    parseTwitchGqlViewers({ data: { user: { stream: null } } }),
+    { live: false, viewers: 0 }
+  );
+
+  assert.deepStrictEqual(
+    parseKickChannelViewers({ livestream: { is_live: true, viewer_count: 128 } }),
+    { live: true, viewers: 128 }
+  );
+  assert.deepStrictEqual(
+    parseKickChannelViewers({ livestream: null }),
+    { live: false, viewers: 0 }
+  );
+
+  assert.strictEqual(parseTikTokRoomViewers({ total: '89' }), 89);
+  assert.strictEqual(parseTikTokRoomViewers({ viewerCount: 412 }), 412);
+
+  assert.strictEqual(parseViewerCountString('1,234 watching now'), 1234);
+  assert.strictEqual(parseViewerCountString('2.5K watching'), 2500);
+  assert.strictEqual(
+    parseYouTubeViewersFromMetadata({
+      actions: [{ updateViewershipAction: { viewCount: { videoViewCountRenderer: { originalViewCount: '640' } } } }]
+    }),
+    640
+  );
+
+  const yt = new YouTubeConnector();
+  yt.stopped = false;
+  let lastViewers = null;
+  yt.on('viewers', (v) => { lastViewers = v; });
+  yt.streams.set('VID_LAND', { videoId: 'VID_LAND', viewers: 120 });
+  yt.streams.set('VID_PORT', { videoId: 'VID_PORT', viewers: 85 });
+  yt._emitCombinedViewers();
+  assert.deepStrictEqual(lastViewers, {
+    platform: 'youtube',
+    live: true,
+    viewers: 205,
+    streamCount: 2
+  });
 });
 
 console.log(`\nAll ${passed} tests passed.`);

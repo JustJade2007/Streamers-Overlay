@@ -353,13 +353,14 @@ function extractLiveStreamsFromHtml(html) {
 
   const found = new Map();
 
-  function addStream(videoId, title) {
+  function addStream(videoId, title, viewers = 0) {
     if (!videoId || found.has(videoId)) return;
     const cleanTitle = String(title || '').trim();
     found.set(videoId, {
       videoId,
       title: cleanTitle,
-      isPortrait: isPortraitTitle(cleanTitle)
+      isPortrait: isPortraitTitle(cleanTitle),
+      viewers: Math.max(0, Number(viewers) || 0)
     });
   }
 
@@ -372,7 +373,8 @@ function extractLiveStreamsFromHtml(html) {
 
     const vr = node.videoRenderer || node.gridVideoRenderer;
     if (vr && vr.videoId && hasLiveIndicator(vr)) {
-      addStream(vr.videoId, runsToText(vr.title));
+      const vc = parseViewerCountString(runsToText(vr.viewCountText) || runsToText(vr.shortViewCountText));
+      addStream(vr.videoId, runsToText(vr.title), vc);
     }
 
     const reel = node.reelItemRenderer;
@@ -404,6 +406,46 @@ function extractLiveStreamsFromHtml(html) {
 
   walk(initialData);
   return Array.from(found.values());
+}
+
+function parseViewerCountString(str) {
+  if (typeof str === 'number') return Number.isFinite(str) ? Math.max(0, Math.round(str)) : 0;
+  const text = String(str || '').trim();
+  if (!text) return 0;
+  const match = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([kmb])?/i);
+  if (!match) return 0;
+  let num = Number(match[1]);
+  const suffix = (match[2] || '').toUpperCase();
+  if (suffix === 'K') num *= 1e3;
+  else if (suffix === 'M') num *= 1e6;
+  else if (suffix === 'B') num *= 1e9;
+  return Number.isFinite(num) ? Math.max(0, Math.round(num)) : 0;
+}
+
+function parseYouTubeViewersFromMetadata(json) {
+  const actions = json?.actions;
+  if (!Array.isArray(actions)) return null;
+  for (const action of actions) {
+    const renderer = action?.updateViewershipAction?.viewCount?.videoViewCountRenderer;
+    if (!renderer) continue;
+    if (renderer.originalViewCount !== undefined) {
+      const n = parseViewerCountString(renderer.originalViewCount);
+      return n;
+    }
+    const text = runsToText(renderer.viewCount);
+    if (text) return parseViewerCountString(text);
+  }
+  return null;
+}
+
+function parseYouTubeViewersFromWatchHtml(html) {
+  const source = String(html || '');
+  if (!source) return 0;
+  const concMatch = source.match(/"concurrentViewers":"(\d+)"/);
+  if (concMatch) return Number(concMatch[1]) || 0;
+  const origMatch = source.match(/"originalViewCount":"(\d+)"/);
+  if (origMatch) return Number(origMatch[1]) || 0;
+  return 0;
 }
 
 function clampPollInterval(ms) {
@@ -496,7 +538,8 @@ function extractLiveVideoFromWatchHtml(html, fallbackTitle = '') {
     apiKey: apiKeyMatch[1],
     clientVersion: versionMatch ? versionMatch[1] : '2.20250101.00.00',
     continuation,
-    switchedToLiveChat: Boolean(preferredLive)
+    switchedToLiveChat: Boolean(preferredLive),
+    viewers: parseYouTubeViewersFromWatchHtml(source)
   };
 }
 
@@ -508,8 +551,74 @@ class YouTubeConnector extends EventEmitter {
     this.target = '';
     this.stopped = true;
     this.discoveryTimer = null;
+    this.viewerTimer = null;
     this.streams = new Map(); // videoId -> stream state
     this.seenIds = new Set();
+  }
+
+  _emitCombinedViewers() {
+    if (this.stopped) return;
+    const active = Array.from(this.streams.values());
+    const totalViewers = active.reduce((sum, s) => sum + (Number(s.viewers) || 0), 0);
+    this.emit('viewers', {
+      platform: 'youtube',
+      live: active.length > 0,
+      viewers: totalViewers,
+      streamCount: active.length
+    });
+  }
+
+  async _refreshAllStreamViewers() {
+    if (this.stopped || this.streams.size === 0) return;
+    const active = Array.from(this.streams.values());
+    let changed = false;
+
+    await Promise.all(active.map(async (stream) => {
+      if (this.stopped || !stream.apiKey || !stream.videoId) return;
+      try {
+        const res = await this.fetchImpl(
+          `https://www.youtube.com/youtubei/v1/updated_metadata?key=${encodeURIComponent(stream.apiKey)}`,
+          {
+            method: 'POST',
+            headers: {
+              ...YT_HEADERS,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              context: {
+                client: {
+                  clientName: 'WEB',
+                  clientVersion: stream.clientVersion
+                }
+              },
+              videoId: stream.videoId
+            })
+          }
+        );
+        if (!res.ok || this.stopped) return;
+        const json = await res.json();
+        const count = parseYouTubeViewersFromMetadata(json);
+        if (count !== null && this.streams.has(stream.videoId)) {
+          stream.viewers = count;
+          changed = true;
+        }
+      } catch (_) {}
+    }));
+
+    if (changed && !this.stopped) {
+      this._emitCombinedViewers();
+    }
+  }
+
+  _ensureViewerPolling() {
+    if (this.streams.size === 0) {
+      clearInterval(this.viewerTimer);
+      this.viewerTimer = null;
+      return;
+    }
+    if (!this.viewerTimer) {
+      this.viewerTimer = setInterval(() => this._refreshAllStreamViewers(), 15000);
+    }
   }
 
   setPollInterval(ms) {
@@ -599,7 +708,12 @@ class YouTubeConnector extends EventEmitter {
           const html = await streamsRes.text();
           for (const s of extractLiveStreamsFromHtml(html)) {
             if (!candidates.has(s.videoId)) {
-              candidates.set(s.videoId, { videoId: s.videoId, title: s.title, preloadedWatch: null });
+              candidates.set(s.videoId, {
+                videoId: s.videoId,
+                title: s.title,
+                viewers: s.viewers || 0,
+                preloadedWatch: null
+              });
             }
           }
         } catch (_) {}
@@ -658,6 +772,7 @@ class YouTubeConnector extends EventEmitter {
         clientVersion: watchInfo.clientVersion,
         continuation: watchInfo.continuation,
         switchedToLiveChat: Boolean(watchInfo.switchedToLiveChat),
+        viewers: Math.max(0, Number(watchInfo.viewers || cand.viewers) || 0),
         isFirstPoll: true,
         consecutiveErrors: 0,
         pollTimer: null
@@ -668,6 +783,11 @@ class YouTubeConnector extends EventEmitter {
     }));
 
     this._updateStatus();
+    this._emitCombinedViewers();
+    this._ensureViewerPolling();
+    if (this.streams.size > 0) {
+      this._refreshAllStreamViewers();
+    }
     this._scheduleNextDiscovery();
   }
 
@@ -783,6 +903,8 @@ class YouTubeConnector extends EventEmitter {
     clearTimeout(stream.pollTimer);
     this.streams.delete(videoId);
     this._updateStatus();
+    this._emitCombinedViewers();
+    this._ensureViewerPolling();
   }
 
   _markSeen(id) {
@@ -798,11 +920,14 @@ class YouTubeConnector extends EventEmitter {
   disconnect() {
     this.stopped = true;
     clearTimeout(this.discoveryTimer);
+    clearInterval(this.viewerTimer);
     this.discoveryTimer = null;
+    this.viewerTimer = null;
     for (const stream of this.streams.values()) {
       clearTimeout(stream.pollTimer);
     }
     this.streams.clear();
+    this.emit('viewers', { platform: 'youtube', live: false, viewers: null, streamCount: 0 });
     this._emitStatus('idle', 'Disconnected');
   }
 }
@@ -816,6 +941,9 @@ module.exports = {
   extractLiveStreamsFromHtml,
   extractLiveVideoFromWatchHtml,
   extractLiveChatContinuation,
+  parseViewerCountString,
+  parseYouTubeViewersFromMetadata,
+  parseYouTubeViewersFromWatchHtml,
   clampPollInterval,
   isPortraitTitle
 };

@@ -23,6 +23,7 @@
         <button class="nav-btn" data-tab="icons">Icons &amp; Badges</button>
         <button class="nav-btn" data-tab="sound">Sound</button>
         <button class="nav-btn" data-tab="alerts">Alerts Window</button>
+        <button class="nav-btn" data-tab="viewers">Viewer Count</button>
         <button class="nav-btn" data-tab="activity">Activity &amp; Leaderboard</button>
       </nav>
 
@@ -334,6 +335,79 @@
         <div class="card" style="margin-top: 16px;">
           <h3>Event Types &amp; Test Triggers</h3>
           <div id="alert-events-list" class="alert-events-list"></div>
+        </div>
+      </section>
+
+      <!-- Viewer Count Tab -->
+      <section class="tab-panel" id="tab-viewers">
+        <div class="panel-header">
+          <div>
+            <h1>Viewer Count Overlay</h1>
+            <p class="subtitle">Shows live viewer counts for each connected platform and sums multiple YouTube streams together.</p>
+          </div>
+          <button id="btn-reset-viewers-bounds" class="btn btn-ghost">Reset Position</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Window &amp; Display</h3>
+            <div class="field-row">
+              <label>Enable Viewer Count Overlay</label>
+              <input type="checkbox" id="viewers-enabled" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Click-Through Locked</label>
+              <input type="checkbox" id="viewers-locked" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="viewers-layout">Layout</label>
+              <select id="viewers-layout" class="input">
+                <option value="horizontal">Horizontal Bar</option>
+                <option value="vertical">Vertical List</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label>Show Combined Total</label>
+              <input type="checkbox" id="viewers-show-total" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Show Offline / 0 Viewers</label>
+              <input type="checkbox" id="viewers-show-zero" class="toggle" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Appearance</h3>
+            <div class="field-col">
+              <label for="viewers-font-size">Font Size: <strong id="val-viewers-font-size">15px</strong></label>
+              <input type="range" id="viewers-font-size" min="11" max="28" step="1" />
+            </div>
+            <div class="field-col">
+              <label for="viewers-icon-size">Icon Size: <strong id="val-viewers-icon-size">18px</strong></label>
+              <input type="range" id="viewers-icon-size" min="12" max="32" step="1" />
+            </div>
+            <div class="field-row">
+              <label for="viewers-bg-color">Background Color</label>
+              <input type="color" id="viewers-bg-color" class="color-picker" />
+            </div>
+            <div class="field-col">
+              <label for="viewers-bg-opacity">Background Opacity: <strong id="val-viewers-bg-opacity">78%</strong></label>
+              <input type="range" id="viewers-bg-opacity" min="0" max="1" step="0.02" />
+            </div>
+            <div class="field-col">
+              <label for="viewers-card-radius">Corner Radius: <strong id="val-viewers-radius">10px</strong></label>
+              <input type="range" id="viewers-card-radius" min="0" max="24" step="1" />
+            </div>
+            <div class="field-row">
+              <label for="viewers-text-color">Text Color</label>
+              <input type="color" id="viewers-text-color" class="color-picker" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+          <h3>Live Viewer Readout</h3>
+          <div id="viewers-live-readout" class="leaderboard-list"></div>
         </div>
       </section>
 

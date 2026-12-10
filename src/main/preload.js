@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   getConnectorStatus: () => ipcRenderer.invoke('connectors:get-status'),
   getLeaderboard: () => ipcRenderer.invoke('leaderboard:get'),
   resetLeaderboard: () => ipcRenderer.invoke('leaderboard:reset'),
+  getViewers: () => ipcRenderer.invoke('viewers:get'),
   sendTestChat: () => ipcRenderer.invoke('test:chat'),
   sendTestAlert: (eventType) => ipcRenderer.invoke('test:alert', eventType),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
@@ -28,5 +29,6 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   onChatMessage: (cb) => subscribe('chat:message', cb),
   onAlertEvent: (cb) => subscribe('alert:event', cb),
   onStatusChanged: (cb) => subscribe('connectors:status', cb),
-  onLeaderboardChanged: (cb) => subscribe('leaderboard:changed', cb)
+  onLeaderboardChanged: (cb) => subscribe('leaderboard:changed', cb),
+  onViewersChanged: (cb) => subscribe('viewers:changed', cb)
 });

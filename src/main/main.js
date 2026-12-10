@@ -30,6 +30,7 @@ const ASSETS_ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
 let settingsWindow = null;
 let chatWindow = null;
 let alertsWindow = null;
+let viewersWindow = null;
 let tray = null;
 let isQuitting = false;
 let currentSettings = deepClone(DEFAULT_SETTINGS);
@@ -63,7 +64,7 @@ function saveSettings(settings) {
 }
 
 function broadcast(channel, payload) {
-  for (const win of [settingsWindow, chatWindow, alertsWindow]) {
+  for (const win of [settingsWindow, chatWindow, alertsWindow, viewersWindow]) {
     if (win && !win.isDestroyed()) {
       win.webContents.send(channel, payload);
     }
@@ -101,13 +102,15 @@ function applyOverlayWindowState(win, overlayConfig) {
 
 function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
   const bounds = overlayConfig.bounds || { x: 40, y: 100, width: 420, height: 400 };
+  const minW = kind === 'viewersOverlay' ? 160 : 220;
+  const minH = kind === 'viewersOverlay' ? 56 : 140;
   const win = new BrowserWindow({
     x: Math.round(bounds.x),
     y: Math.round(bounds.y),
-    width: Math.max(220, Math.round(bounds.width)),
-    height: Math.max(140, Math.round(bounds.height)),
-    minWidth: 220,
-    minHeight: 140,
+    width: Math.max(minW, Math.round(bounds.width)),
+    height: Math.max(minH, Math.round(bounds.height)),
+    minWidth: minW,
+    minHeight: minH,
     transparent: true,
     frame: false,
     thickFrame: false,
@@ -145,6 +148,7 @@ function createOverlayWindow(kind, htmlRelativePath, overlayConfig) {
   win.on('closed', () => {
     if (kind === 'chatOverlay') chatWindow = null;
     if (kind === 'alertsOverlay') alertsWindow = null;
+    if (kind === 'viewersOverlay') viewersWindow = null;
   });
 
   return win;
@@ -292,6 +296,7 @@ function updateSettings(patch) {
 
   applyOverlayWindowState(chatWindow, currentSettings.chatOverlay);
   applyOverlayWindowState(alertsWindow, currentSettings.alertsOverlay);
+  applyOverlayWindowState(viewersWindow, currentSettings.viewersOverlay);
 
   if (connectorManager) {
     connectorManager.applyPlatformSettings(currentSettings.platforms);
@@ -309,17 +314,27 @@ function toggleOverlayLock(target = 'all') {
   if (target === 'alerts') {
     return updateSettings({ alertsOverlay: { locked: !currentSettings.alertsOverlay.locked } });
   }
-  const anyUnlocked = !currentSettings.chatOverlay.locked || !currentSettings.alertsOverlay.locked;
+  if (target === 'viewers') {
+    return updateSettings({ viewersOverlay: { locked: !currentSettings.viewersOverlay.locked } });
+  }
+  const anyUnlocked =
+    !currentSettings.chatOverlay.locked ||
+    !currentSettings.alertsOverlay.locked ||
+    !currentSettings.viewersOverlay.locked;
   const nextLocked = anyUnlocked;
   return updateSettings({
     chatOverlay: { locked: nextLocked },
-    alertsOverlay: { locked: nextLocked }
+    alertsOverlay: { locked: nextLocked },
+    viewersOverlay: { locked: nextLocked }
   });
 }
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  const allLocked = currentSettings.chatOverlay.locked && currentSettings.alertsOverlay.locked;
+  const allLocked =
+    currentSettings.chatOverlay.locked &&
+    currentSettings.alertsOverlay.locked &&
+    currentSettings.viewersOverlay.locked;
   const menu = Menu.buildFromTemplate([
     {
       label: 'Open Settings',
@@ -341,6 +356,12 @@ function rebuildTrayMenu() {
       type: 'checkbox',
       checked: currentSettings.alertsOverlay.enabled,
       click: (item) => updateSettings({ alertsOverlay: { enabled: item.checked } })
+    },
+    {
+      label: 'Show Viewer Count Overlay',
+      type: 'checkbox',
+      checked: currentSettings.viewersOverlay.enabled,
+      click: (item) => updateSettings({ viewersOverlay: { enabled: item.checked } })
     },
     { type: 'separator' },
     {
@@ -368,6 +389,7 @@ function setupTray() {
 
 function getTargetWindowAndKey(target) {
   if (target === 'alerts') return { win: alertsWindow, key: 'alertsOverlay' };
+  if (target === 'viewers') return { win: viewersWindow, key: 'viewersOverlay' };
   return { win: chatWindow, key: 'chatOverlay' };
 }
 
@@ -377,7 +399,11 @@ function setupIpc() {
   ipcMain.handle('settings:update', (_event, patch) => updateSettings(patch));
 
   ipcMain.handle('settings:reset-bounds', (_event, target) => {
-    const key = target === 'alerts' ? 'alertsOverlay' : 'chatOverlay';
+    const key = target === 'alerts'
+      ? 'alertsOverlay'
+      : target === 'viewers'
+        ? 'viewersOverlay'
+        : 'chatOverlay';
     const defBounds = deepClone(DEFAULT_SETTINGS[key].bounds);
     const { win } = getTargetWindowAndKey(target);
     if (win && !win.isDestroyed()) {
@@ -400,11 +426,13 @@ function setupIpc() {
     const { win, key } = getTargetWindowAndKey(target);
     if (!bounds || typeof bounds !== 'object') return null;
 
+    const minW = target === 'viewers' ? 160 : 220;
+    const minH = target === 'viewers' ? 56 : 140;
     const clean = {
       x: Math.round(Number(bounds.x) || 0),
       y: Math.round(Number(bounds.y) || 0),
-      width: Math.max(220, Math.round(Number(bounds.width) || 420)),
-      height: Math.max(140, Math.round(Number(bounds.height) || 260))
+      width: Math.max(minW, Math.round(Number(bounds.width) || 420)),
+      height: Math.max(minH, Math.round(Number(bounds.height) || 260))
     };
 
     if (win && !win.isDestroyed()) {
@@ -437,6 +465,10 @@ function setupIpc() {
   ipcMain.handle('leaderboard:reset', () => {
     connectorManager?.resetLeaderboard();
     return [];
+  });
+
+  ipcMain.handle('viewers:get', () => {
+    return connectorManager ? connectorManager.getViewers() : { platforms: {}, total: 0 };
   });
 
   ipcMain.handle('test:chat', () => {
@@ -510,11 +542,15 @@ app.whenReady().then(() => {
   connectorManager.on('leaderboard', (board) => {
     broadcast('leaderboard:changed', board);
   });
+  connectorManager.on('viewers', (data) => {
+    broadcast('viewers:changed', data);
+  });
 
   setupIpc();
   createSettingsWindow();
   chatWindow = createOverlayWindow('chatOverlay', 'chat-overlay/index.html', currentSettings.chatOverlay);
   alertsWindow = createOverlayWindow('alertsOverlay', 'alerts-overlay/index.html', currentSettings.alertsOverlay);
+  viewersWindow = createOverlayWindow('viewersOverlay', 'viewers-overlay/index.html', currentSettings.viewersOverlay);
   setupTray();
   registerHotkey(currentSettings.hotkey);
 
