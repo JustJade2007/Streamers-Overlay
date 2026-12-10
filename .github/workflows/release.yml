@@ -4,8 +4,12 @@ on:
   push:
     branches:
       - release
-    tags:
-      - 'v*'
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'jade-project.json'
   workflow_dispatch:
 
 permissions:
@@ -43,12 +47,8 @@ jobs:
       - name: Resolve version, tag, and changelog release notes
         id: meta
         run: |
-          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -match '^[vV](.+)$') {
-            $version = $Matches[1]
-          } else {
-            $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
-            $version = ([string]$pkg.version).Trim().TrimStart('v', 'V')
-          }
+          $pkg = Get-Content -Raw "package.json" | ConvertFrom-Json
+          $version = ([string]$pkg.version).Trim().TrimStart('v', 'V')
 
           $tag = "v$version"
           $title = "Stream Chat Overlay $tag"

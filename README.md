@@ -32,7 +32,7 @@ npm run build
 
 This generates `dist\StreamChatOverlay.exe`.
 
-On every push or pull request merge to the `release` branch (or push of a `v*` tag), `.github/workflows/release.yml` automatically runs tests, builds `dist\StreamChatOverlay.exe`, extracts release notes from `CHANGELOG.md` via `scripts/extract-release-notes.js`, signs with Ed25519 when `JADE_SIGNING_PRIVATE_KEY` is configured, and publishes a GitHub Release tagged `v<version>` with title `Stream Chat Overlay v<version>`.
+On pushes or pull request merges to the `release` branch that modify executable-affecting files (`src/**`, `assets/**`, `package.json`, `package-lock.json`, or `jade-project.json`) — or when triggered manually via `workflow_dispatch` — `.github/workflows/release.yml` automatically runs tests, builds `dist\StreamChatOverlay.exe`, extracts release notes from `CHANGELOG.md` via `scripts/extract-release-notes.js`, signs with Ed25519 when `JADE_SIGNING_PRIVATE_KEY` is configured, and publishes a GitHub Release tagged `v<version>` with title `Stream Chat Overlay v<version>` (documentation-only edits such as `README.md` are skipped).
 
 ## Running Tests
 
