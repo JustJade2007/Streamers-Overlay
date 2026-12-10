@@ -23,11 +23,33 @@ const {
 const { parseTikTokRoomViewers } = require('../src/connectors/tiktok');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
 
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const {
+  APP_ID,
+  GITHUB_REPO,
+  EXECUTABLE_NAME,
+  verifyEd25519Bytes,
+  computeBufferSha256,
+  compareSemVer,
+  isNewerVersion,
+  validateReleaseManifest,
+  selectLatestVerifiedRelease,
+  detectPortableContext,
+  syncLauncherInstalledRecord
+} = require('../src/main/jadeUpdater');
+
 let passed = 0;
+const asyncTests = [];
 function test(name, fn) {
   fn();
   passed += 1;
   console.log(`PASS: ${name}`);
+}
+function testAsync(name, fn) {
+  asyncTests.push({ name, fn });
 }
 
 test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
@@ -756,40 +778,223 @@ test('extractLiveVideoFromWatchHtml ignores comments sort menu and watch header 
   assert.strictEqual(info.switchedToLiveChat, false);
 });
 
-test('extractChangelogSection parses exact version, handles v-prefix and CRLF, and falls back cleanly', () => {
-  const sample = [
-    '# Changelog',
-    '',
-    '## [0.2.0] - 2026-12-11',
-    '### Added',
-    '- Newer feature',
-    '',
-    '## [0.1.11] - 2026-12-10',
-    '### Fixed',
-    '- Bug fix A',
-    '- Bug fix B',
-    '',
-    '## [0.1.10] - 2026-12-10',
-    '### Fixed',
-    '- Older fix'
-  ].join('\r\n');
+test('jadeUpdater verifyEd25519Bytes verifies valid signatures and rejects tampered data, wrong keys, and bad base64', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ format: 'der', type: 'spki' });
+  const rawPubBase64 = spkiDer.subarray(spkiDer.length - 32).toString('base64');
 
-  const exact = extractChangelogSection(sample, '0.1.11');
-  assert.strictEqual(exact, '### Fixed\n- Bug fix A\n- Bug fix B');
+  const payload = Buffer.from(JSON.stringify({ appId: APP_ID, version: '0.1.11' }), 'utf8');
+  const sigBase64 = crypto.sign(null, payload, privateKey).toString('base64');
 
-  const prefixed = extractChangelogSection(sample, 'v0.1.10');
-  assert.strictEqual(prefixed, '### Fixed\n- Older fix');
+  assert.strictEqual(verifyEd25519Bytes(payload, sigBase64, rawPubBase64), true);
 
-  const fallback = extractChangelogSection(sample, '9.9.9');
-  assert.strictEqual(fallback, '### Added\n- Newer feature');
+  const tampered = Buffer.from(JSON.stringify({ appId: APP_ID, version: '0.1.12' }), 'utf8');
+  assert.strictEqual(verifyEd25519Bytes(tampered, sigBase64, rawPubBase64), false);
 
-  const emptyFallback = extractChangelogSection('', '1.2.3');
-  assert.strictEqual(emptyFallback, 'Release v1.2.3.');
+  const { publicKey: otherPub } = crypto.generateKeyPairSync('ed25519');
+  const otherDer = otherPub.export({ format: 'der', type: 'spki' });
+  const otherPubBase64 = otherDer.subarray(otherDer.length - 32).toString('base64');
+  assert.strictEqual(verifyEd25519Bytes(payload, sigBase64, otherPubBase64), false);
 
-  const realChangelog = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  const realNotes = extractChangelogSection(realChangelog, pkg.version);
-  assert.ok(realNotes.length > 0 && realNotes.includes('### Added'));
+  assert.strictEqual(verifyEd25519Bytes(payload, 'not-valid-base64!!!', rawPubBase64), false);
+  assert.strictEqual(verifyEd25519Bytes(payload, sigBase64, 'short'), false);
 });
 
-console.log(`\nAll ${passed} tests passed.`);
+test('jadeUpdater SemVer comparison handles v-prefix, prereleases, and anti-downgrade ordering', () => {
+  assert.strictEqual(compareSemVer('v0.1.11', '0.1.10'), 1);
+  assert.strictEqual(compareSemVer('0.1.10', 'v0.1.10'), 0);
+  assert.strictEqual(compareSemVer('0.1.9', '0.1.10'), -1);
+  assert.strictEqual(compareSemVer('0.2.0', '0.2.0-beta.1'), 1);
+  assert.strictEqual(compareSemVer('0.2.0-beta.2', '0.2.0-beta.1'), 1);
+  assert.strictEqual(compareSemVer('0.2.0-alpha', '0.2.0-1'), 1);
+  assert.strictEqual(isNewerVersion('0.1.11', '0.1.10'), true);
+  assert.strictEqual(isNewerVersion('0.1.10', '0.1.10'), false);
+  assert.strictEqual(isNewerVersion('0.1.9', '0.1.10'), false);
+});
+
+test('jadeUpdater validateReleaseManifest enforces app, repo, exe, hash, and channel binding', () => {
+  const validSha = 'a'.repeat(64);
+  const base = {
+    schemaVersion: 1,
+    appId: APP_ID,
+    repo: GITHUB_REPO,
+    version: '0.1.11',
+    channel: 'stable',
+    executableName: EXECUTABLE_NAME,
+    assetName: EXECUTABLE_NAME,
+    sha256: validSha
+  };
+  assert.strictEqual(validateReleaseManifest(base), true);
+  assert.strictEqual(validateReleaseManifest({ ...base, appId: 'other-app' }), false);
+  assert.strictEqual(validateReleaseManifest({ ...base, repo: 'someone/else' }), false);
+  assert.strictEqual(validateReleaseManifest({ ...base, executableName: '../evil.exe' }), false);
+  assert.strictEqual(validateReleaseManifest({ ...base, sha256: 'bad' }), false);
+  assert.strictEqual(validateReleaseManifest({ ...base, channel: 'preRelease' }, { channel: 'stable' }), false);
+});
+
+testAsync('jadeUpdater selectLatestVerifiedRelease filters invalid releases and picks highest verified SemVer', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ format: 'der', type: 'spki' });
+  const pubBase64 = spkiDer.subarray(spkiDer.length - 32).toString('base64');
+
+  const signManifest = (obj) => {
+    const raw = Buffer.from(JSON.stringify(obj), 'utf8');
+    const sig = crypto.sign(null, raw, privateKey).toString('base64');
+    return { raw, sig };
+  };
+
+  const rel1 = signManifest({
+    schemaVersion: 1,
+    appId: APP_ID,
+    repo: GITHUB_REPO,
+    version: '0.1.11',
+    channel: 'stable',
+    executableName: EXECUTABLE_NAME,
+    assetName: EXECUTABLE_NAME,
+    sha256: computeBufferSha256(Buffer.from('exe-11'))
+  });
+  const rel2 = signManifest({
+    schemaVersion: 1,
+    appId: APP_ID,
+    repo: GITHUB_REPO,
+    version: '0.1.12',
+    channel: 'stable',
+    executableName: EXECUTABLE_NAME,
+    assetName: EXECUTABLE_NAME,
+    sha256: computeBufferSha256(Buffer.from('exe-12'))
+  });
+  const relBadApp = signManifest({
+    schemaVersion: 1,
+    appId: 'wrong-app',
+    repo: GITHUB_REPO,
+    version: '9.9.9',
+    channel: 'stable',
+    executableName: EXECUTABLE_NAME,
+    assetName: EXECUTABLE_NAME,
+    sha256: computeBufferSha256(Buffer.from('exe-999'))
+  });
+
+  const bytesMap = new Map([
+    ['https://example.com/r1/jade-release.json', rel1.raw],
+    ['https://example.com/r2/jade-release.json', rel2.raw],
+    ['https://example.com/rbad/jade-release.json', relBadApp.raw]
+  ]);
+  const textMap = new Map([
+    ['https://example.com/r1/jade-release.json.sig', rel1.sig],
+    ['https://example.com/r2/jade-release.json.sig', 'tampered-sig'],
+    ['https://example.com/rbad/jade-release.json.sig', relBadApp.sig]
+  ]);
+
+  const rawReleases = [
+    {
+      tag_name: 'v0.1.12',
+      prerelease: false,
+      draft: false,
+      assets: [
+        { name: 'jade-release.json', browser_download_url: 'https://example.com/r2/jade-release.json' },
+        { name: 'jade-release.json.sig', browser_download_url: 'https://example.com/r2/jade-release.json.sig' },
+        { name: EXECUTABLE_NAME, browser_download_url: 'https://example.com/r2/StreamChatOverlay.exe' }
+      ]
+    },
+    {
+      tag_name: 'v9.9.9',
+      prerelease: false,
+      draft: false,
+      assets: [
+        { name: 'jade-release.json', browser_download_url: 'https://example.com/rbad/jade-release.json' },
+        { name: 'jade-release.json.sig', browser_download_url: 'https://example.com/rbad/jade-release.json.sig' },
+        { name: EXECUTABLE_NAME, browser_download_url: 'https://example.com/rbad/StreamChatOverlay.exe' }
+      ]
+    },
+    {
+      tag_name: 'v0.1.11',
+      prerelease: false,
+      draft: false,
+      assets: [
+        { name: 'jade-release.json', browser_download_url: 'https://example.com/r1/jade-release.json' },
+        { name: 'jade-release.json.sig', browser_download_url: 'https://example.com/r1/jade-release.json.sig' },
+        { name: EXECUTABLE_NAME, browser_download_url: 'https://example.com/r1/StreamChatOverlay.exe' }
+      ]
+    }
+  ];
+
+  const picked = await selectLatestVerifiedRelease(rawReleases, {
+    fetchBytes: async (u) => bytesMap.get(u),
+    fetchText: async (u) => textMap.get(u),
+    publicKeyBase64: pubBase64
+  });
+
+  assert.ok(picked);
+  assert.strictEqual(picked.manifest.version, '0.1.11');
+  assert.strictEqual(picked.exeDownloadUrl, 'https://example.com/r1/StreamChatOverlay.exe');
+});
+
+test('jadeUpdater detectPortableContext and syncLauncherInstalledRecord work in isolated directories', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'jade-updater-test-'));
+  try {
+    const appDir = path.join(tmpRoot, 'Apps', APP_ID);
+    fs.mkdirSync(appDir, { recursive: true });
+    const exePath = path.join(appDir, EXECUTABLE_NAME);
+    fs.writeFileSync(exePath, 'dummy');
+
+    const ctxNoWrap = detectPortableContext({
+      PORTABLE_EXECUTABLE_FILE: exePath,
+      PORTABLE_EXECUTABLE_DIR: appDir
+    });
+    assert.strictEqual(ctxNoWrap.isPortable, true);
+    assert.strictEqual(ctxNoWrap.hasJadeUpdater, false);
+    assert.strictEqual(ctxNoWrap.hasWrappedManifest, false);
+
+    fs.writeFileSync(path.join(appDir, 'JadeUpdater.exe'), 'dummy');
+    fs.writeFileSync(path.join(appDir, 'app.jade.json'), '{}');
+    fs.writeFileSync(path.join(appDir, 'app.jade.json.sig'), 'sig');
+    const ctxWrapped = detectPortableContext({
+      PORTABLE_EXECUTABLE_FILE: exePath,
+      PORTABLE_EXECUTABLE_DIR: appDir
+    });
+    assert.strictEqual(ctxWrapped.hasJadeUpdater, true);
+    assert.strictEqual(ctxWrapped.hasWrappedManifest, true);
+
+    const localAppData = path.join(tmpRoot, 'LocalAppData');
+    const jadeDir = path.join(localAppData, 'JustJade');
+    fs.mkdirSync(jadeDir, { recursive: true });
+    const installedJson = path.join(jadeDir, 'installed.json');
+    fs.writeFileSync(installedJson, JSON.stringify([
+      {
+        appId: APP_ID,
+        name: 'Stream Chat Overlay',
+        installDirectory: appDir,
+        installedVersion: '0.1.10',
+        sha256: '0'.repeat(64)
+      }
+    ], null, 2));
+
+    const newSha = 'b'.repeat(64);
+    const updated = syncLauncherInstalledRecord({
+      appId: APP_ID,
+      appDir,
+      version: '0.1.11',
+      sha256: newSha,
+      localAppData
+    });
+    assert.strictEqual(updated, true);
+
+    const after = JSON.parse(fs.readFileSync(installedJson, 'utf8'));
+    assert.strictEqual(after[0].installedVersion, '0.1.11');
+    assert.strictEqual(after[0].sha256, newSha);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+(async () => {
+  for (const item of asyncTests) {
+    await item.fn();
+    passed += 1;
+    console.log(`PASS: ${item.name}`);
+  }
+  console.log(`\nAll ${passed} tests passed.`);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

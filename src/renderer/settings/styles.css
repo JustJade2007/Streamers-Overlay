@@ -110,6 +110,22 @@ html, body {
   text-align: center;
 }
 
+.footer-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.update-status {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
 .main-content {
   flex: 1;
   overflow-y: auto;

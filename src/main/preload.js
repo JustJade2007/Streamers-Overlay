@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   sendTestAlert: (eventType) => ipcRenderer.invoke('test:alert', eventType),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  reportIssue: () => ipcRenderer.invoke('updater:report-issue'),
 
   onSettingsChanged: (cb) => subscribe('settings:changed', cb),
   onChatMessage: (cb) => subscribe('chat:message', cb),
@@ -35,5 +37,6 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   onStatusChanged: (cb) => subscribe('connectors:status', cb),
   onLeaderboardChanged: (cb) => subscribe('leaderboard:changed', cb),
   onViewersChanged: (cb) => subscribe('viewers:changed', cb),
-  onTtsCommand: (cb) => subscribe('tts:command', cb)
+  onTtsCommand: (cb) => subscribe('tts:command', cb),
+  onUpdaterProgress: (cb) => subscribe('updater:progress', cb)
 });
