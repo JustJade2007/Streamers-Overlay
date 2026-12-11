@@ -11,6 +11,36 @@ function cleanKickMessage(text) {
   return String(text).replace(/\[emote:\d+:([^\]]+)\]/g, ':$1:');
 }
 
+function parseKickMessageParts(rawText) {
+  const str = String(rawText || '');
+  if (!str) return [];
+
+  const regex = /\[emote:(\d+):([^\]]+)\]/g;
+  const parts = [];
+  let lastIdx = 0;
+  let match;
+
+  while ((match = regex.exec(str)) !== null) {
+    if (match.index > lastIdx) {
+      parts.push({ type: 'text', text: str.slice(lastIdx, match.index) });
+    }
+    const id = match[1];
+    const name = match[2];
+    parts.push({
+      type: 'emote',
+      name: `:${name}:`,
+      url: `https://files.kick.com/emotes/${encodeURIComponent(id)}/fullsize`
+    });
+    lastIdx = regex.lastIndex;
+  }
+
+  if (lastIdx < str.length) {
+    parts.push({ type: 'text', text: str.slice(lastIdx) });
+  }
+
+  return parts.length > 0 ? parts : [{ type: 'text', text: str }];
+}
+
 function mapKickBadges(badgesArr) {
   const badges = [];
   if (!Array.isArray(badgesArr)) return badges;
@@ -65,6 +95,7 @@ function parseKickPusherFrame(rawJson) {
     const displayName = sender.username || username;
     const identity = sender.identity || {};
 
+    const rawContent = data.content ?? data.message ?? '';
     chats.push({
       id: data.id || `kick-${now}-${Math.random().toString(36).slice(2, 8)}`,
       platform: 'kick',
@@ -72,7 +103,8 @@ function parseKickPusherFrame(rawJson) {
       displayName,
       color: identity.color || '',
       badges: mapKickBadges(identity.badges),
-      message: cleanKickMessage(data.content ?? data.message ?? ''),
+      message: cleanKickMessage(rawContent),
+      messageParts: parseKickMessageParts(rawContent),
       isAction: false,
       timestamp: data.created_at ? Date.parse(data.created_at) || now : now
     });
@@ -326,6 +358,7 @@ class KickConnector extends EventEmitter {
 module.exports = {
   KickConnector,
   cleanKickMessage,
+  parseKickMessageParts,
   mapKickBadges,
   parseKickPusherFrame,
   parseKickChannelViewers

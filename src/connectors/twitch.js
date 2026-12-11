@@ -85,6 +85,65 @@ function mapTwitchBadges(badgesTag) {
   return badges;
 }
 
+function parseTwitchMessageParts(text, emotesTag) {
+  const str = String(text || '');
+  if (!str) return [];
+  if (!emotesTag || typeof emotesTag !== 'string') {
+    return [{ type: 'text', text: str }];
+  }
+
+  const chars = Array.from(str);
+  const ranges = [];
+  for (const group of emotesTag.split('/')) {
+    const colonIdx = group.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const emoteId = group.slice(0, colonIdx).trim();
+    const positions = group.slice(colonIdx + 1).split(',');
+    for (const pos of positions) {
+      const [startStr, endStr] = pos.split('-');
+      const start = Number.parseInt(startStr, 10);
+      const end = Number.parseInt(endStr, 10);
+      if (
+        Number.isInteger(start) &&
+        Number.isInteger(end) &&
+        start >= 0 &&
+        end >= start &&
+        end < chars.length
+      ) {
+        ranges.push({ start, end, emoteId });
+      }
+    }
+  }
+
+  if (ranges.length === 0) {
+    return [{ type: 'text', text: str }];
+  }
+
+  ranges.sort((a, b) => a.start - b.start);
+  const parts = [];
+  let cursor = 0;
+
+  for (const r of ranges) {
+    if (r.start < cursor) continue;
+    if (r.start > cursor) {
+      parts.push({ type: 'text', text: chars.slice(cursor, r.start).join('') });
+    }
+    const emoteName = chars.slice(r.start, r.end + 1).join('');
+    parts.push({
+      type: 'emote',
+      name: emoteName,
+      url: `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(r.emoteId)}/default/dark/2.0`
+    });
+    cursor = r.end + 1;
+  }
+
+  if (cursor < chars.length) {
+    parts.push({ type: 'text', text: chars.slice(cursor).join('') });
+  }
+
+  return parts;
+}
+
 function handleIrcMessage(parsed) {
   if (!parsed) return { chats: [], alerts: [] };
   const chats = [];
@@ -114,6 +173,7 @@ function handleIrcMessage(parsed) {
       color: tags.color || '',
       badges,
       message: text,
+      messageParts: parseTwitchMessageParts(text, tags.emotes),
       isAction,
       timestamp: Number(tags['tmi-sent-ts']) || Date.now()
     });
@@ -372,6 +432,7 @@ module.exports = {
   TwitchConnector,
   parseIrcLine,
   mapTwitchBadges,
+  parseTwitchMessageParts,
   handleIrcMessage,
   parseTwitchGqlViewers
 };

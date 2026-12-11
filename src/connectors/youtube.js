@@ -26,6 +26,33 @@ function runsToText(runsOrSimple) {
     .join('');
 }
 
+function runsToParts(runsOrSimple) {
+  if (!runsOrSimple) return [];
+  if (typeof runsOrSimple === 'string') return [{ type: 'text', text: runsOrSimple }];
+  if (typeof runsOrSimple.simpleText === 'string') return [{ type: 'text', text: runsOrSimple.simpleText }];
+  if (typeof runsOrSimple.content === 'string') return [{ type: 'text', text: runsOrSimple.content }];
+  if (!Array.isArray(runsOrSimple.runs)) return [];
+
+  const parts = [];
+  for (const run of runsOrSimple.runs) {
+    if (typeof run?.text === 'string') {
+      if (run.text) parts.push({ type: 'text', text: run.text });
+      continue;
+    }
+    const emoji = run?.emoji;
+    if (!emoji) continue;
+    const label = emoji.shortcuts?.[0] || emoji.emojiId || 'emote';
+    const thumbs = Array.isArray(emoji.image?.thumbnails) ? emoji.image.thumbnails : [];
+    const lastUrl = thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : '';
+    if (typeof lastUrl === 'string' && /^https:\/\//i.test(lastUrl)) {
+      parts.push({ type: 'emote', name: label, url: lastUrl });
+    } else if (label) {
+      parts.push({ type: 'text', text: label });
+    }
+  }
+  return parts;
+}
+
 function isPortraitTitle(title) {
   return /portrait/i.test(String(title || ''));
 }
@@ -84,6 +111,7 @@ function parseYouTubeActions(actions, streamMeta = {}) {
         color: '',
         badges: mapYouTubeBadges(r.authorBadges),
         message: runsToText(r.message),
+        messageParts: runsToParts(r.message),
         isAction: false,
         isPortrait,
         timestamp: ts
@@ -104,6 +132,10 @@ function parseYouTubeActions(actions, streamMeta = {}) {
         color: '#f59e0b',
         badges: [...new Set([...mapYouTubeBadges(r.authorBadges), 'top_donator'])],
         message: `[Super Chat ${amountText}] ${text}`.trim(),
+        messageParts: [
+          { type: 'text', text: `[Super Chat ${amountText}] ` },
+          ...runsToParts(r.message)
+        ],
         isAction: false,
         isPortrait,
         timestamp: ts
@@ -1027,6 +1059,7 @@ class YouTubeConnector extends EventEmitter {
 
 module.exports = {
   YouTubeConnector,
+  runsToParts,
   parseYouTubeActions,
   buildYouTubeLiveUrl,
   buildYouTubeChannelTargets,

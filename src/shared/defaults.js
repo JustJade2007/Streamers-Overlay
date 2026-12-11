@@ -103,10 +103,10 @@ function buildDefaultIconSettings() {
 
 const DEFAULT_SETTINGS = {
   platforms: {
-    twitch: { enabled: false, username: '' },
-    kick: { enabled: false, username: '' },
-    youtube: { enabled: false, username: '', pollIntervalMs: 1000 },
-    tiktok: { enabled: false, username: '' }
+    twitch: { enabled: false, username: '', usernames: [] },
+    kick: { enabled: false, username: '', usernames: [] },
+    youtube: { enabled: false, username: '', usernames: [], pollIntervalMs: 1000 },
+    tiktok: { enabled: false, username: '', usernames: [] }
   },
   hotkey: 'CommandOrControl+Shift+L',
   chatOverlay: {
@@ -214,6 +214,7 @@ const DEFAULT_SETTINGS = {
     pitch: 1.0,
     volume: 0.85,
     readUsername: true,
+    stripUsernameNumbers: false,
     usernameTemplate: '{user} says {message}',
     maxChars: 240,
     userCooldownSeconds: 10,
@@ -265,12 +266,31 @@ function mergeSettings(saved) {
   return deepMerge(base, saved);
 }
 
+function parsePlatformUsernames(platformConfig) {
+  const rawList = Array.isArray(platformConfig?.usernames) && platformConfig.usernames.length > 0
+    ? platformConfig.usernames
+    : String(platformConfig?.username || '').split(/[\n,]+/);
+
+  const seen = new Set();
+  const result = [];
+  for (const item of rawList) {
+    const trimmed = String(item || '').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 const exported = {
   DEFAULT_ICONS,
   DEFAULT_SETTINGS,
   mergeSettings,
   deepMerge,
-  deepClone
+  deepClone,
+  parsePlatformUsernames
 };
 
 if (typeof module !== 'undefined' && module.exports) {

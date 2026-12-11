@@ -95,27 +95,80 @@
       head.appendChild(toggle);
       card.appendChild(head);
 
+      const currentUsers = window.OverlayDefaults.parsePlatformUsernames(cfg);
+
+      const addRow = document.createElement('div');
+      addRow.className = 'platform-add-row';
+
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'input';
-      input.placeholder = meta.placeholder;
-      input.value = cfg.username || '';
+      input.placeholder = `${meta.placeholder} (comma-separated for multiple)`;
 
-      let debounceTimer = null;
-      const commitUsername = () => {
-        clearTimeout(debounceTimer);
-        patchSettings({ platforms: { [meta.id]: { username: input.value.trim() } } });
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'btn btn-secondary btn-sm';
+      addBtn.textContent = 'Add';
+
+      const commitAdd = () => {
+        const incoming = window.OverlayDefaults.parsePlatformUsernames({ username: input.value });
+        if (incoming.length === 0) return;
+        const merged = window.OverlayDefaults.parsePlatformUsernames({
+          usernames: [...currentUsers, ...incoming]
+        });
+        input.value = '';
+        patchSettings({
+          platforms: {
+            [meta.id]: {
+              usernames: merged,
+              username: merged[0] || ''
+            }
+          }
+        });
       };
-      input.addEventListener('input', () => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(commitUsername, 500);
-      });
-      input.addEventListener('blur', commitUsername);
+
+      addBtn.addEventListener('click', commitAdd);
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') commitUsername();
+        if (e.key === 'Enter') commitAdd();
       });
 
-      card.appendChild(input);
+      addRow.appendChild(input);
+      addRow.appendChild(addBtn);
+      card.appendChild(addRow);
+
+      if (currentUsers.length > 0) {
+        const chipList = document.createElement('div');
+        chipList.className = 'channel-chip-list';
+        for (const ch of currentUsers) {
+          const chip = document.createElement('span');
+          chip.className = 'channel-chip';
+
+          const label = document.createElement('span');
+          label.textContent = ch;
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'channel-chip-remove';
+          removeBtn.title = `Remove ${ch}`;
+          removeBtn.textContent = '×';
+          removeBtn.addEventListener('click', () => {
+            const next = currentUsers.filter((u) => u.toLowerCase() !== ch.toLowerCase());
+            patchSettings({
+              platforms: {
+                [meta.id]: {
+                  usernames: next,
+                  username: next[0] || ''
+                }
+              }
+            });
+          });
+
+          chip.appendChild(label);
+          chip.appendChild(removeBtn);
+          chipList.appendChild(chip);
+        }
+        card.appendChild(chipList);
+      }
 
       if (meta.id === 'youtube') {
         const pollWrap = document.createElement('div');
@@ -526,6 +579,7 @@
     document.getElementById('val-tts-pitch').textContent = Number(t.pitch ?? 1.0).toFixed(1);
 
     document.getElementById('tts-read-username').checked = Boolean(t.readUsername);
+    document.getElementById('tts-strip-username-numbers').checked = Boolean(t.stripUsernameNumbers);
     document.getElementById('tts-template').value = t.usernameTemplate || '{user} says {message}';
     document.getElementById('tts-user-cd').value = t.userCooldownSeconds ?? 10;
     document.getElementById('val-tts-user-cd').textContent = `${t.userCooldownSeconds ?? 10}s`;
@@ -880,6 +934,7 @@
     bindValue('tts-pitch', 'input', (v) => ({ tts: { pitch: Number(v) } }));
 
     bindCheckbox('tts-read-username', (v) => ({ tts: { readUsername: v } }));
+    bindCheckbox('tts-strip-username-numbers', (v) => ({ tts: { stripUsernameNumbers: v } }));
     bindValue('tts-template', 'change', (v) => ({ tts: { usernameTemplate: v } }));
     bindValue('tts-user-cd', 'input', (v) => ({ tts: { userCooldownSeconds: Number(v) } }));
     bindValue('tts-global-cd', 'input', (v) => ({ tts: { globalCooldownSeconds: Number(v) } }));
@@ -983,6 +1038,7 @@
       settings = next;
       syncFormValues();
       if (platformsChanged) {
+        renderPlatforms();
         renderViewersReadout();
       }
       if (regularsChanged) {

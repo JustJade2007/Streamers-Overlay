@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.11] - 2026-12-11
+### Added
+- **Multi-Username Platform Connections**: Added support for connecting multiple channel usernames per platform simultaneously (`Twitch`, `Kick`, `YouTube`, and `TikTok`) with an **Add** input (supporting comma-separated entries) and removable channel chips in **Platform Connections**, aggregated connection statuses, and summed viewer counts per platform.
+- **Inline Platform Emotes & Color Emojis**: Added `messageParts` parsing across Twitch, Kick, YouTube, and TikTok, rendered inline as `.chat-emote` images in the Chat Overlay with text fallback on image errors and color Unicode emoji font fallbacks (`Segoe UI Emoji`, `Apple Color Emoji`, `Noto Color Emoji`).
+- **Ignore Numbers in Username (TTS)**: Added an off-by-default **Ignore Numbers in Username** option in **TTS Bot → Speech Format & Filters** (`tts.stripUsernameNumbers`).
+
+### Changed
+- Updated the **TTS Bot** (`ttsEvaluator.js`) to strip platform emotes (`messageParts`, Kick `[emote:...]`, and `:shortcode:` tokens) and Unicode emojis before speaking, skipping emote/emoji-only messages cleanly.
+
 ## [0.1.10] - 2026-12-10
 ### Added
 - Added `.github/workflows/release.yml` and `scripts/extract-release-notes.js` for automated zero-AI GitHub Releases on pushes and pull request merges to the `release` branch when executable-affecting files (`src/**`, `assets/**`, `package.json`, `package-lock.json`, `jade-project.json`) change (building `StreamChatOverlay.exe`, extracting release notes from `CHANGELOG.md`, and tagging/titling releases with the package version).

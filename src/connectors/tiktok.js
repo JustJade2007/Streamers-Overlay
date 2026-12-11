@@ -39,6 +39,32 @@ function extractTikTokBadges(data, streamerUsername) {
   return badges;
 }
 
+function parseTikTokMessageParts(text, emotesArr) {
+  const parts = [];
+  const str = String(text || '');
+  if (str) {
+    parts.push({ type: 'text', text: str });
+  }
+  if (Array.isArray(emotesArr)) {
+    for (const item of emotesArr) {
+      const emoteObj = item?.emote || item;
+      const rawUrl =
+        emoteObj?.image?.imageUrl ||
+        emoteObj?.image?.urlList?.[0] ||
+        item?.imageUrl ||
+        '';
+      if (typeof rawUrl === 'string' && /^https:\/\//i.test(rawUrl)) {
+        const name = String(emoteObj?.emoteId || emoteObj?.name || 'emote');
+        if (parts.length > 0) {
+          parts.push({ type: 'text', text: ' ' });
+        }
+        parts.push({ type: 'emote', name, url: rawUrl });
+      }
+    }
+  }
+  return parts;
+}
+
 function parseTikTokRoomViewers(data) {
   if (!data || typeof data !== 'object') return 0;
   const raw = data.viewerCount ?? data.total ?? data.user_count ?? 0;
@@ -92,6 +118,7 @@ class TikTokConnector extends EventEmitter {
         data?.userIdentity?.isFollowerOfAnchor || Number(user?.followInfo?.followStatus || 0) > 0
       );
 
+      const text = data?.content || data?.comment || '';
       this.emit('chat', {
         id: data?.common?.msgId || `tt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         platform: 'tiktok',
@@ -100,11 +127,37 @@ class TikTokConnector extends EventEmitter {
         color: '',
         badges: extractTikTokBadges(data, this.username),
         isFollower,
-        message: data?.content || data?.comment || '',
+        message: text,
+        messageParts: parseTikTokMessageParts(text, data?.emotes),
         isAction: false,
         timestamp: Date.now()
       });
     });
+
+    if (WebcastEvent.EMOTE) {
+      client.on(WebcastEvent.EMOTE, (data) => {
+        if (this.stopped || client !== this.client) return;
+        const user = data?.user || {};
+        const uname = user.uniqueId || user.displayId || user.nickname || 'tiktok_user';
+        const displayName = user.nickname || uname;
+        const emotes = Array.isArray(data?.emoteList) ? data.emoteList : (data?.emote ? [data.emote] : []);
+        const parts = parseTikTokMessageParts('', emotes);
+        if (parts.length === 0) return;
+        this.emit('chat', {
+          id: data?.common?.msgId || `tt-emote-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          platform: 'tiktok',
+          username: uname,
+          displayName,
+          color: '',
+          badges: extractTikTokBadges(data, this.username),
+          isFollower: Boolean(data?.userIdentity?.isFollowerOfAnchor),
+          message: parts.filter((p) => p.type === 'emote').map((p) => p.name).join(' '),
+          messageParts: parts,
+          isAction: false,
+          timestamp: Date.now()
+        });
+      });
+    }
 
     client.on(WebcastEvent.GIFT, (data) => {
       if (this.stopped || client !== this.client) return;
@@ -254,5 +307,6 @@ class TikTokConnector extends EventEmitter {
 module.exports = {
   TikTokConnector,
   extractTikTokBadges,
+  parseTikTokMessageParts,
   parseTikTokRoomViewers
 };

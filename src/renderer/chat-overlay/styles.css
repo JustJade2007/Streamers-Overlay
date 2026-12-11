@@ -1,5 +1,5 @@
 :root {
-  --chat-font: 'Segoe UI', system-ui, sans-serif;
+  --chat-font: 'Segoe UI', system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
   --chat-size: 15px;
   --chat-line-height: 1.4;
   --chat-bg: rgba(14, 16, 24, 0.72);
@@ -124,6 +124,16 @@ body.is-unlocked .chat-container {
 .chat-text.is-action {
   font-style: italic;
   opacity: 0.92;
+}
+
+.chat-emote {
+  height: 1.45em;
+  width: auto;
+  max-height: 36px;
+  vertical-align: middle;
+  margin: -0.18em 2px 0;
+  display: inline-block;
+  object-fit: contain;
 }
 
 /* Animations */

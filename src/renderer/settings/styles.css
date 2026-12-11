@@ -549,3 +549,48 @@ input[type="range"] {
   border-color: rgba(20, 184, 166, 0.55);
   color: #99f6e4;
 }
+
+.platform-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.platform-add-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.channel-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.channel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: #121521;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.channel-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.channel-chip-remove:hover {
+  color: var(--red);
+}

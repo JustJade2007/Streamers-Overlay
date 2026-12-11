@@ -27,7 +27,7 @@
     const c = settings.chatOverlay;
     const rootStyle = document.documentElement.style;
 
-    rootStyle.setProperty('--chat-font', c.fontFamily || 'Segoe UI, system-ui, sans-serif');
+    rootStyle.setProperty('--chat-font', `${c.fontFamily || 'Segoe UI, system-ui, sans-serif'}, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji'`);
     rootStyle.setProperty('--chat-size', `${Number(c.fontSize) || 15}px`);
     rootStyle.setProperty('--chat-line-height', String(Number(c.lineHeight) || 1.4));
     rootStyle.setProperty('--chat-bg', hexToRgba(c.bgColor, c.bgOpacity));
@@ -78,6 +78,33 @@
   function formatTime(ts) {
     const d = new Date(ts || Date.now());
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderMessageContent(containerEl, msg) {
+    const parts = Array.isArray(msg?.messageParts) && msg.messageParts.length > 0 ? msg.messageParts : null;
+    if (!parts) {
+      containerEl.textContent = msg?.message || '';
+      return;
+    }
+
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.type === 'emote' && typeof part.url === 'string' && /^https:\/\//i.test(part.url)) {
+        const img = document.createElement('img');
+        img.className = 'chat-emote';
+        img.src = part.url;
+        img.alt = String(part.name || 'emote');
+        img.title = String(part.name || '');
+        img.decoding = 'async';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          img.replaceWith(document.createTextNode(String(part.name || '')));
+        });
+        containerEl.appendChild(img);
+      } else if (part.text) {
+        containerEl.appendChild(document.createTextNode(String(part.text)));
+      }
+    }
   }
 
   function addChatMessage(msg) {
@@ -157,7 +184,7 @@
 
     const textEl = document.createElement('span');
     textEl.className = msg.isAction ? 'chat-text is-action' : 'chat-text';
-    textEl.textContent = msg.message || '';
+    renderMessageContent(textEl, msg);
 
     row.appendChild(header);
     row.appendChild(textEl);

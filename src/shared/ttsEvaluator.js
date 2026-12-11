@@ -19,10 +19,35 @@
     return false;
   }
 
+  function stripEmotesAndEmojis(text) {
+    return String(text || '')
+      .replace(/\[emote:\d+:[^\]]+\]/gi, ' ')
+      .replace(/(?:^|\s):[a-zA-Z0-9_+-]{2,}:(?=\s|$)/g, ' ')
+      .replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*/gu, ' ')
+      .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, ' ')
+      .replace(/[0-9#*]\uFE0F?\u20E3/gu, ' ')
+      .replace(/[\uFE0F\u200D]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractSpokenBaseText(msg) {
+    if (Array.isArray(msg?.messageParts) && msg.messageParts.length > 0) {
+      return msg.messageParts
+        .filter((p) => p && p.type !== 'emote' && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('');
+    }
+    return String(msg?.message || '');
+  }
+
   function formatSpokenText(msg, cleanText, ttsSettings) {
     if (!ttsSettings.readUsername) return cleanText;
     const template = String(ttsSettings.usernameTemplate || '{user} says {message}');
-    const userLabel = msg?.displayName || msg?.username || 'Someone';
+    let userLabel = String(msg?.displayName || msg?.username || 'Someone');
+    if (ttsSettings.stripUsernameNumbers) {
+      userLabel = userLabel.replace(/\d+/g, '').replace(/\s+/g, ' ').trim() || 'Someone';
+    }
     const platformLabel = String(msg?.platform || '').trim();
     return template
       .replace(/\{user\}/gi, userLabel)
@@ -43,7 +68,7 @@
       return { speak: false, reason: 'ignored-user' };
     }
 
-    let rawText = String(msg.message || '').trim();
+    let rawText = extractSpokenBaseText(msg).trim();
     if (!rawText) return { speak: false, reason: 'empty' };
 
     let mode = null;
@@ -86,6 +111,7 @@
         .trim();
     }
 
+    rawText = stripEmotesAndEmojis(rawText);
     if (!rawText) return { speak: false, reason: 'empty-after-strip' };
 
     const blocked = parseCsvList(ttsSettings.blockedWords);
@@ -131,6 +157,7 @@
     userMatchesRoles,
     evaluateTtsMessage,
     formatSpokenText,
+    stripEmotesAndEmojis,
     parseCsvList
   };
 

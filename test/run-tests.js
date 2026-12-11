@@ -3,15 +3,17 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings } = require('../src/shared/defaults');
+const { DEFAULT_ICONS, DEFAULT_SETTINGS, mergeSettings, parsePlatformUsernames } = require('../src/shared/defaults');
 const { extractChangelogSection } = require('../scripts/extract-release-notes');
 const { evaluateTtsMessage } = require('../src/shared/ttsEvaluator');
 const { isRegularUser, resolveMessageHighlight } = require('../src/shared/regularsHelper');
 const { DonatorTracker } = require('../src/core/donatorTracker');
-const { parseIrcLine, handleIrcMessage, parseTwitchGqlViewers } = require('../src/connectors/twitch');
-const { parseKickPusherFrame, parseKickChannelViewers } = require('../src/connectors/kick');
+const { ConnectorManager } = require('../src/connectors/manager');
+const { parseIrcLine, handleIrcMessage, parseTwitchGqlViewers, parseTwitchMessageParts } = require('../src/connectors/twitch');
+const { parseKickPusherFrame, parseKickChannelViewers, parseKickMessageParts } = require('../src/connectors/kick');
 const {
   YouTubeConnector,
+  runsToParts,
   parseYouTubeActions,
   extractLiveStreamsFromHtml,
   extractLiveVideoFromWatchHtml,
@@ -20,7 +22,7 @@ const {
   parseYouTubeViewersFromMetadata,
   isPortraitTitle
 } = require('../src/connectors/youtube');
-const { parseTikTokRoomViewers } = require('../src/connectors/tiktok');
+const { parseTikTokRoomViewers, parseTikTokMessageParts } = require('../src/connectors/tiktok');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
 
 let passed = 0;
@@ -39,6 +41,8 @@ test('DEFAULT_SETTINGS contains empty usernames and no fake users', () => {
   assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.enabled, true);
   assert.strictEqual(DEFAULT_SETTINGS.viewersOverlay.showTotal, true);
   assert.strictEqual(DEFAULT_SETTINGS.tts.enabled, false);
+  assert.strictEqual(DEFAULT_SETTINGS.tts.stripUsernameNumbers, false);
+  assert.deepStrictEqual(DEFAULT_SETTINGS.platforms.twitch.usernames, []);
   assert.strictEqual(DEFAULT_SETTINGS.tts.ignoredUsers, '');
   assert.strictEqual(DEFAULT_SETTINGS.tts.blockedWords, '');
   assert.ok(DEFAULT_ICONS.regular);
@@ -527,6 +531,75 @@ test('TTS evaluator supports command/auto modes, role & platform filters, cooldo
     evaluateTtsMessage({ platform: 'twitch', username: 'BadBot', badges: ['vip'], message: 'hi' }, baseTts, cd, 22000).speak,
     false
   );
+
+  // Strip numbers from username (off by default, strips digits when enabled)
+  const numPreserved = evaluateTtsMessage(
+    { platform: 'twitch', username: 'justjade2007', displayName: 'JustJade2007', badges: ['vip'], message: 'hello' },
+    baseTts,
+    cd,
+    23000
+  );
+  assert.strictEqual(numPreserved.speak, true);
+  assert.strictEqual(numPreserved.text, 'JustJade2007 says hello');
+
+  const stripNumsTts = { ...baseTts, stripUsernameNumbers: true };
+  const numStripped = evaluateTtsMessage(
+    { platform: 'twitch', username: 'justjade2007', displayName: 'JustJade2007', badges: ['vip'], message: 'hello' },
+    stripNumsTts,
+    { lastGlobalAt: 0, byUser: new Map() },
+    24000
+  );
+  assert.strictEqual(numStripped.speak, true);
+  assert.strictEqual(numStripped.text, 'JustJade says hello');
+
+  const allDigitsStripped = evaluateTtsMessage(
+    { platform: 'twitch', username: '12345', displayName: '12345', badges: ['vip'], message: 'hi' },
+    stripNumsTts,
+    { lastGlobalAt: 0, byUser: new Map() },
+    25000
+  );
+  assert.strictEqual(allDigitsStripped.speak, true);
+  assert.strictEqual(allDigitsStripped.text, 'Someone says hi');
+
+  // Emotes & emojis are stripped from TTS speech
+  const emoteTextRes = evaluateTtsMessage(
+    {
+      platform: 'twitch',
+      username: 'emoteuser',
+      displayName: 'EmoteUser',
+      badges: ['vip'],
+      message: '🔥 Kappa hello :KEKW: 😂🎉 world',
+      messageParts: [
+        { type: 'text', text: '🔥 ' },
+        { type: 'emote', name: 'Kappa', url: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' },
+        { type: 'text', text: ' hello :KEKW: 😂🎉 world' }
+      ]
+    },
+    baseTts,
+    { lastGlobalAt: 0, byUser: new Map() },
+    26000
+  );
+  assert.strictEqual(emoteTextRes.speak, true);
+  assert.strictEqual(emoteTextRes.text, 'EmoteUser says hello world');
+
+  const emoteOnlyRes = evaluateTtsMessage(
+    {
+      platform: 'twitch',
+      username: 'emoteonly',
+      displayName: 'EmoteOnly',
+      badges: ['vip'],
+      message: 'Kappa 🔥😂',
+      messageParts: [
+        { type: 'emote', name: 'Kappa', url: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' },
+        { type: 'text', text: ' 🔥😂' }
+      ]
+    },
+    baseTts,
+    { lastGlobalAt: 0, byUser: new Map() },
+    27000
+  );
+  assert.strictEqual(emoteOnlyRes.speak, false);
+  assert.strictEqual(emoteOnlyRes.reason, 'empty-after-strip');
 });
 
 test('extractLiveStreamsFromHtml detects modern lockupViewModel live Landscape and Portrait cards while ignoring VODs and upcoming', () => {
@@ -790,6 +863,77 @@ test('extractChangelogSection parses exact version, handles v-prefix and CRLF, a
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   const realNotes = extractChangelogSection(realChangelog, pkg.version);
   assert.ok(realNotes.length > 0 && realNotes.includes('### Added'));
+});
+
+test('parsePlatformUsernames handles legacy string, comma-separated lists, arrays, and deduplication', () => {
+  assert.deepStrictEqual(parsePlatformUsernames({ username: 'Alice' }), ['Alice']);
+  assert.deepStrictEqual(parsePlatformUsernames({ username: 'Alice, bob, ALICE,  carol ' }), ['Alice', 'bob', 'carol']);
+  assert.deepStrictEqual(parsePlatformUsernames({ usernames: ['Alpha', 'alpha', 'Beta'], username: 'ignored' }), ['Alpha', 'Beta']);
+  assert.deepStrictEqual(parsePlatformUsernames({ username: '', usernames: [] }), []);
+});
+
+test('ConnectorManager aggregates multi-channel status and sums viewer counts per platform', () => {
+  const mgr = new ConnectorManager();
+  mgr.platformPools.twitch.set('chan1', {});
+  mgr.platformPools.twitch.set('chan2', {});
+  mgr.channelStatuses.twitch.set('chan1', { platform: 'twitch', state: 'connected', message: 'Connected to #chan1' });
+  mgr.channelStatuses.twitch.set('chan2', { platform: 'twitch', state: 'connecting', message: 'Connecting...' });
+  mgr._recomputePlatformStatus('twitch');
+  assert.strictEqual(mgr.statuses.twitch.state, 'connected');
+  assert.strictEqual(mgr.statuses.twitch.message, '1/2 connected');
+
+  mgr.channelStatuses.twitch.set('chan2', { platform: 'twitch', state: 'connected', message: 'Connected to #chan2' });
+  mgr._recomputePlatformStatus('twitch');
+  assert.strictEqual(mgr.statuses.twitch.message, 'Connected (2/2)');
+
+  mgr.channelViewers.twitch.set('chan1', { viewers: 120, live: true });
+  mgr.channelViewers.twitch.set('chan2', { viewers: 80, live: true });
+  mgr._recomputePlatformViewers('twitch');
+  assert.deepStrictEqual(mgr.viewers.twitch, { viewers: 200, live: true });
+  assert.strictEqual(mgr.getViewers().total, 200);
+});
+
+test('Emote messageParts parsers handle Twitch, Kick, YouTube, and TikTok emotes and emojis', () => {
+  const twParts = parseTwitchMessageParts('🔥 Kappa hi', '25:2-6');
+  assert.deepStrictEqual(twParts, [
+    { type: 'text', text: '🔥 ' },
+    { type: 'emote', name: 'Kappa', url: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' },
+    { type: 'text', text: ' hi' }
+  ]);
+
+  const kickParts = parseKickMessageParts('Hello [emote:12345:KEKW]!');
+  assert.deepStrictEqual(kickParts, [
+    { type: 'text', text: 'Hello ' },
+    { type: 'emote', name: ':KEKW:', url: 'https://files.kick.com/emotes/12345/fullsize' },
+    { type: 'text', text: '!' }
+  ]);
+
+  const ytParts = runsToParts({
+    runs: [
+      { text: 'GG ' },
+      {
+        emoji: {
+          shortcuts: [':gg:'],
+          image: { thumbnails: [{ url: 'https://yt3.ggpht.com/small' }, { url: 'https://yt3.ggpht.com/large' }] }
+        }
+      },
+      { emoji: { emojiId: '🎉' } }
+    ]
+  });
+  assert.deepStrictEqual(ytParts, [
+    { type: 'text', text: 'GG ' },
+    { type: 'emote', name: ':gg:', url: 'https://yt3.ggpht.com/large' },
+    { type: 'text', text: '🎉' }
+  ]);
+
+  const ttParts = parseTikTokMessageParts('Nice!', [
+    { emote: { emoteId: 'tt_smile', image: { imageUrl: 'https://p16-webcast.tiktokcdn.com/smile.png' } } }
+  ]);
+  assert.deepStrictEqual(ttParts, [
+    { type: 'text', text: 'Nice!' },
+    { type: 'text', text: ' ' },
+    { type: 'emote', name: 'tt_smile', url: 'https://p16-webcast.tiktokcdn.com/smile.png' }
+  ]);
 });
 
 console.log(`\nAll ${passed} tests passed.`);
