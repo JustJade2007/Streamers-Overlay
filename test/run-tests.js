@@ -21,12 +21,17 @@ const {
   isPortraitTitle
 } = require('../src/connectors/youtube');
 const { parseTikTokRoomViewers } = require('../src/connectors/tiktok');
+const {
+  readSillyRewardsPort,
+  resolveTargetPort,
+  normalizeRedemptionRecord,
+  formatRedemptionAlert,
+  SillyRewardsConnector
+} = require('../src/connectors/sillyRewards');
 const { SilenceAwareChime } = require('../src/renderer/shared/soundEngine');
 
 const crypto = require('crypto');
-const fs = require('fs');
 const os = require('os');
-const path = require('path');
 const {
   APP_ID,
   GITHUB_REPO,
@@ -984,6 +989,211 @@ test('jadeUpdater detectPortableContext and syncLauncherInstalledRecord work in 
     assert.strictEqual(after[0].sha256, newSha);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('DEFAULT_SETTINGS includes channelPointRedemptions and mergeSettings preserves overrides', () => {
+  assert.strictEqual(DEFAULT_SETTINGS.channelPointRedemptions.enabled, true);
+  assert.strictEqual(DEFAULT_SETTINGS.channelPointRedemptions.port, 0);
+  assert.strictEqual(DEFAULT_SETTINGS.channelPointRedemptions.pollIntervalMs, 1000);
+  assert.strictEqual(DEFAULT_SETTINGS.channelPointRedemptions.label, 'Channel Point Redemption');
+  assert.strictEqual(DEFAULT_SETTINGS.channelPointRedemptions.color, '#9146ff');
+
+  const merged = mergeSettings({
+    channelPointRedemptions: {
+      port: 9123,
+      label: 'Reward!',
+      showCost: false
+    }
+  });
+  assert.strictEqual(merged.channelPointRedemptions.port, 9123);
+  assert.strictEqual(merged.channelPointRedemptions.label, 'Reward!');
+  assert.strictEqual(merged.channelPointRedemptions.showCost, false);
+  assert.strictEqual(merged.channelPointRedemptions.showRewardTitle, true);
+});
+
+test('readSillyRewardsPort and resolveTargetPort read OverlayPort from TwitchSillyRewards config.json', () => {
+  const tmpLocal = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-port-test-'));
+  try {
+    assert.strictEqual(readSillyRewardsPort(tmpLocal), 8765);
+    assert.strictEqual(resolveTargetPort(0, tmpLocal), 8765);
+    assert.strictEqual(resolveTargetPort(9001, tmpLocal), 9001);
+
+    const cfgDir = path.join(tmpLocal, 'TwitchSillyRewards');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ OverlayPort: 8899 }), 'utf8');
+
+    assert.strictEqual(readSillyRewardsPort(tmpLocal), 8899);
+    assert.strictEqual(resolveTargetPort(0, tmpLocal), 8899);
+    assert.strictEqual(resolveTargetPort(9001, tmpLocal), 9001);
+  } finally {
+    fs.rmSync(tmpLocal, { recursive: true, force: true });
+  }
+});
+
+test('normalizeRedemptionRecord and formatRedemptionAlert handle camelCase/PascalCase and display toggles', () => {
+  const rec = normalizeRedemptionRecord({
+    RedemptionId: 'r-101',
+    RewardTitle: 'Hydrate',
+    Cost: 500,
+    ViewerName: 'JadeViewer',
+    user_login: 'jadeviewer',
+    RawUserInput: 'Drink water!',
+    RedeemedAt: 1700000000000
+  });
+  assert.strictEqual(rec.id, 'r-101');
+  assert.strictEqual(rec.rewardTitle, 'Hydrate');
+  assert.strictEqual(rec.cost, 500);
+  assert.strictEqual(rec.viewerName, 'JadeViewer');
+  assert.strictEqual(rec.viewerLogin, 'jadeviewer');
+  assert.strictEqual(rec.userInput, 'Drink water!');
+
+  const fullAlert = formatRedemptionAlert(rec, {
+    showRewardTitle: true,
+    showCost: true,
+    showUserInput: true
+  });
+  assert.strictEqual(fullAlert.type, 'channel_points');
+  assert.strictEqual(fullAlert.platform, 'twitch');
+  assert.strictEqual(fullAlert.displayName, 'JadeViewer');
+  assert.strictEqual(fullAlert.detail, 'Hydrate (500 pts)');
+  assert.strictEqual(fullAlert.message, 'Drink water!');
+
+  const titleOnly = formatRedemptionAlert(rec, {
+    showRewardTitle: true,
+    showCost: false,
+    showUserInput: false
+  });
+  assert.strictEqual(titleOnly.detail, 'Hydrate');
+  assert.strictEqual(titleOnly.message, '');
+
+  const costOnly = formatRedemptionAlert(rec, {
+    showRewardTitle: false,
+    showCost: true,
+    showUserInput: true
+  });
+  assert.strictEqual(costOnly.detail, '500 pts');
+});
+
+testAsync('SillyRewardsConnector polls /api/redemptions, seeds initial items, deduplicates, and handles disconnect', async () => {
+  const tmpLocal = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-conn-test-'));
+  try {
+    let phase = 'seed';
+    const fetchCalls = [];
+    const mockFetch = async (url) => {
+      fetchCalls.push(url);
+      if (phase === 'down') {
+        throw new Error('ECONNREFUSED');
+      }
+      if (url.endsWith('/api/redemptions')) {
+        const list = phase === 'seed'
+          ? [{ id: 'old-1', rewardTitle: 'Old Reward', cost: 100, viewerName: 'OldUser' }]
+          : [
+              { id: 'old-1', rewardTitle: 'Old Reward', cost: 100, viewerName: 'OldUser' },
+              { id: 'new-2', rewardTitle: 'Custom Stretch', cost: 1000, viewerName: 'NewUser', userInput: 'Stretch!' },
+              { id: 'new-3', rewardTitle: 'Highlight My Message', cost: 250, viewerName: 'AnotherUser', userInput: 'Hello!' }
+            ];
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            appVersion: '0.1.10',
+            broadcasterLogin: 'justjade',
+            eventSubConnected: true,
+            redemptions: list
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    const conn = new SillyRewardsConnector({ fetchFn: mockFetch, localAppDataDir: tmpLocal });
+    const alerts = [];
+    const statuses = [];
+    conn.on('alert', (a) => alerts.push(a));
+    conn.on('status', (s) => statuses.push(s));
+
+    // Poll 1: seed existing redemptions without emitting alerts
+    await conn.pollNow();
+    assert.ok(fetchCalls[0].startsWith('http://localhost:8765/'));
+    assert.strictEqual(alerts.length, 0);
+    assert.strictEqual(conn.getStatus().running, true);
+    assert.strictEqual(conn.getStatus().mode, 'all-redemptions');
+
+    // Poll 2: two new redemptions arrive (regardless of kind)
+    phase = 'new';
+    await conn.pollNow();
+    assert.strictEqual(alerts.length, 2);
+    assert.strictEqual(alerts[0].detail, 'Custom Stretch (1,000 pts)');
+    assert.strictEqual(alerts[1].detail, 'Highlight My Message (250 pts)');
+
+    // Poll 3: same redemptions -> deduplicated
+    await conn.pollNow();
+    assert.strictEqual(alerts.length, 2);
+
+    // Poll 4: companion app closed
+    phase = 'down';
+    await conn.pollNow();
+    assert.strictEqual(conn.getStatus().running, false);
+    assert.strictEqual(conn.getStatus().mode, 'disconnected');
+    assert.ok(statuses.length >= 2);
+  } finally {
+    fs.rmSync(tmpLocal, { recursive: true, force: true });
+  }
+});
+
+testAsync('SillyRewardsConnector falls back to /overlay/state on v0.1.9 when /api/redemptions returns 404', async () => {
+  const tmpLocal = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-fallback-test-'));
+  try {
+    let activeList = [{ name: 'Invert Mouse', viewer: 'InitUser', comment: 'Both', duration: 15 }];
+    const mockFetch = async (url) => {
+      if (url.endsWith('/api/redemptions')) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      if (url.endsWith('/overlay/state')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ active: activeList, queueCount: 0 })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    const conn = new SillyRewardsConnector({ fetchFn: mockFetch, localAppDataDir: tmpLocal });
+    const alerts = [];
+    conn.on('alert', (a) => alerts.push(a));
+
+    // Poll 1: seed active effect
+    await conn.pollNow();
+    assert.strictEqual(conn.getStatus().running, true);
+    assert.strictEqual(conn.getStatus().mode, 'overlay-state-fallback');
+    assert.strictEqual(alerts.length, 0);
+
+    // Poll 2: new effect appears
+    activeList = [
+      { name: 'Invert Mouse', viewer: 'InitUser', comment: 'Both', duration: 15 },
+      { name: 'Flashbang', viewer: 'Flasher', comment: '', duration: 5 }
+    ];
+    await conn.pollNow();
+    assert.strictEqual(alerts.length, 1);
+    assert.strictEqual(alerts[0].displayName, 'Flasher');
+    assert.strictEqual(alerts[0].detail, 'Flashbang');
+
+    // Poll 3: Flashbang finishes
+    activeList = [{ name: 'Invert Mouse', viewer: 'InitUser', comment: 'Both', duration: 15 }];
+    await conn.pollNow();
+    assert.strictEqual(alerts.length, 1);
+
+    // Poll 4: Same viewer redeems Flashbang again -> triggers again
+    activeList = [
+      { name: 'Invert Mouse', viewer: 'InitUser', comment: 'Both', duration: 15 },
+      { name: 'Flashbang', viewer: 'Flasher', comment: '', duration: 5 }
+    ];
+    await conn.pollNow();
+    assert.strictEqual(alerts.length, 2);
+  } finally {
+    fs.rmSync(tmpLocal, { recursive: true, force: true });
   }
 });
 

@@ -47,20 +47,70 @@
     }
   }
 
+  function resolveAlertConfig(evt) {
+    const a = settings.alertsOverlay || {};
+    if (evt && evt.type === 'channel_points') {
+      const cp = settings.channelPointRedemptions || {};
+      const durationSeconds = Number(cp.durationSeconds) > 0
+        ? Math.max(2, Number(cp.durationSeconds))
+        : Math.max(2, Number(a.durationSeconds) || 6);
+
+      let sound = null;
+      if (cp.playSound !== false) {
+        if (cp.useCustomSound) {
+          sound = {
+            preset: cp.soundPreset || 'sparkle',
+            customDataUrl: cp.soundCustomDataUrl || '',
+            volume: cp.soundVolume ?? 0.45
+          };
+        } else if (settings.sound?.alertEnabled) {
+          sound = {
+            preset: settings.sound.alertPreset,
+            customDataUrl: settings.sound.alertCustomDataUrl,
+            volume: settings.sound.alertVolume
+          };
+        }
+      }
+
+      return {
+        enabled: cp.enabled !== false,
+        color: cp.color || '#9146ff',
+        label: cp.label || 'Channel Point Redemption',
+        durationSeconds,
+        sound
+      };
+    }
+
+    const eventCfg = a.events?.[evt?.type] || { enabled: true, color: '#22c55e', label: evt?.type };
+    return {
+      enabled: eventCfg.enabled !== false,
+      color: eventCfg.color || '#22c55e',
+      label: eventCfg.label || evt?.type,
+      durationSeconds: Math.max(2, Number(a.durationSeconds) || 6),
+      sound: settings.sound?.alertEnabled
+        ? {
+            preset: settings.sound.alertPreset,
+            customDataUrl: settings.sound.alertCustomDataUrl,
+            volume: settings.sound.alertVolume
+          }
+        : null
+    };
+  }
+
   function renderAlert(evt) {
     const a = settings.alertsOverlay;
-    const eventCfg = a.events?.[evt.type] || { enabled: true, color: '#22c55e', label: evt.type };
-    if (eventCfg.enabled === false) {
+    const resolved = resolveAlertConfig(evt);
+    if (!resolved.enabled) {
       pumpQueue();
       return;
     }
 
     visibleCount += 1;
-    const durationSec = Math.max(2, Number(a.durationSeconds) || 6);
+    const durationSec = resolved.durationSeconds;
 
     const card = document.createElement('div');
     card.className = 'alert-card entering';
-    card.style.setProperty('--event-color', eventCfg.color || '#22c55e');
+    card.style.setProperty('--event-color', resolved.color);
     card.style.setProperty('--alert-duration', `${durationSec}s`);
 
     const top = document.createElement('div');
@@ -71,7 +121,7 @@
 
     const tag = document.createElement('span');
     tag.className = 'alert-badge-tag';
-    tag.textContent = eventCfg.label || evt.type;
+    tag.textContent = resolved.label;
     top.appendChild(tag);
     card.appendChild(top);
 
@@ -115,12 +165,8 @@
 
     requestAnimationFrame(() => card.classList.remove('entering'));
 
-    if (settings.sound?.alertEnabled) {
-      window.SoundEngine.playSound({
-        preset: settings.sound.alertPreset,
-        customDataUrl: settings.sound.alertCustomDataUrl,
-        volume: settings.sound.alertVolume
-      });
+    if (resolved.sound) {
+      window.SoundEngine.playSound(resolved.sound);
     }
 
     setTimeout(() => {
@@ -135,8 +181,7 @@
 
   function enqueueAlert(evt) {
     if (!evt) return;
-    const eventCfg = settings.alertsOverlay?.events?.[evt.type];
-    if (eventCfg && eventCfg.enabled === false) return;
+    if (!resolveAlertConfig(evt).enabled) return;
     queue.push(evt);
     pumpQueue();
   }

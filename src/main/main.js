@@ -19,6 +19,7 @@ const {
 
 const { DEFAULT_SETTINGS, mergeSettings, deepMerge, deepClone } = require('../shared/defaults');
 const { ConnectorManager } = require('../connectors/manager');
+const { SillyRewardsConnector, formatRedemptionAlert } = require('../connectors/sillyRewards');
 const {
   APP_ID,
   APP_NAME,
@@ -50,6 +51,7 @@ let isQuitting = false;
 let updateInProgress = false;
 let currentSettings = deepClone(DEFAULT_SETTINGS);
 let connectorManager = null;
+let sillyRewardsConnector = null;
 let saveBoundsTimers = {};
 
 function getSettingsPath() {
@@ -351,6 +353,9 @@ function updateSettings(patch) {
   if (connectorManager) {
     connectorManager.applyPlatformSettings(currentSettings.platforms);
   }
+  if (sillyRewardsConnector) {
+    sillyRewardsConnector.applySettings(currentSettings.channelPointRedemptions);
+  }
 
   broadcast('settings:changed', currentSettings);
   rebuildTrayMenu();
@@ -595,6 +600,25 @@ function setupIpc() {
   });
 
   ipcMain.handle('test:alert', (_event, eventType = 'follow') => {
+    if (eventType === 'channel_points') {
+      const preview = formatRedemptionAlert(
+        {
+          id: `preview-${Date.now()}`,
+          rewardTitle: 'Hydrate',
+          cost: 500,
+          viewerName: 'Preview Test',
+          viewerLogin: 'preview_test',
+          userInput: 'Stay hydrated!',
+          timestamp: Date.now()
+        },
+        currentSettings.channelPointRedemptions
+      );
+      if (alertsWindow && !alertsWindow.isDestroyed()) {
+        alertsWindow.webContents.send('alert:event', preview);
+      }
+      return preview;
+    }
+
     const labels = {
       follow: 'Followed the channel',
       sub: 'Subscribed (Tier 1)',
@@ -617,6 +641,24 @@ function setupIpc() {
       alertsWindow.webContents.send('alert:event', preview);
     }
     return preview;
+  });
+
+  ipcMain.handle('silly-rewards:get-status', () => {
+    return sillyRewardsConnector
+      ? sillyRewardsConnector.getStatus()
+      : { running: false, mode: 'disconnected', port: 8765, message: 'Not Launched — Twitch Silly Rewards not detected' };
+  });
+
+  ipcMain.handle('silly-rewards:refresh', async () => {
+    if (!sillyRewardsConnector) {
+      return { running: false, mode: 'disconnected', port: 8765, message: 'Not Launched — Twitch Silly Rewards not detected' };
+    }
+    return await sillyRewardsConnector.pollNow();
+  });
+
+  ipcMain.handle('silly-rewards:open-repo', async () => {
+    await shell.openExternal('https://github.com/JustJade2007/twitchsillyrewards');
+    return true;
   });
 
   ipcMain.handle('app:get-version', () => app.getVersion());
@@ -883,6 +925,18 @@ function startApp() {
   registerHotkey(currentSettings.hotkey);
 
   connectorManager.applyPlatformSettings(currentSettings.platforms);
+
+  sillyRewardsConnector = new SillyRewardsConnector();
+  sillyRewardsConnector.on('alert', (evt) => {
+    if (currentSettings.channelPointRedemptions?.enabled !== false && alertsWindow && !alertsWindow.isDestroyed()) {
+      alertsWindow.webContents.send('alert:event', evt);
+    }
+  });
+  sillyRewardsConnector.on('status', (status) => {
+    broadcast('silly-rewards:status', status);
+  });
+  sillyRewardsConnector.applySettings(currentSettings.channelPointRedemptions);
+  sillyRewardsConnector.start();
 }
 
 app.whenReady().then(async () => {
@@ -909,6 +963,7 @@ app.whenReady().then(async () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   connectorManager?.disconnectAll();
+  sillyRewardsConnector?.stop();
 });
 
 app.on('window-all-closed', () => {

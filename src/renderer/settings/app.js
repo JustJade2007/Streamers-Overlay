@@ -6,6 +6,13 @@
   let connectorState = { statuses: {}, logs: [] };
   let leaderboard = [];
   let viewerState = { platforms: {}, total: 0 };
+  let sillyRewardsStatus = {
+    running: false,
+    mode: 'disconnected',
+    port: 8765,
+    url: 'http://localhost:8765',
+    message: 'Not Launched — Twitch Silly Rewards not detected'
+  };
 
   const PLATFORM_META = [
     {
@@ -196,6 +203,17 @@
       opt.value = p.id;
       opt.textContent = p.label;
       alertSel.appendChild(opt);
+    }
+
+    const cpSel = document.getElementById('cp-sound-preset');
+    if (cpSel) {
+      cpSel.innerHTML = '';
+      for (const p of window.SoundEngine.ALERT_PRESETS) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.label;
+        cpSel.appendChild(opt);
+      }
     }
   }
 
@@ -558,6 +576,57 @@
     document.getElementById('vip-highlight-color').value = reg.vipHighlightColor || '#ec4899';
     document.getElementById('vip-highlight-opacity').value = reg.vipHighlightOpacity ?? 0.24;
     document.getElementById('val-vip-hl-opacity').textContent = `${Math.round((reg.vipHighlightOpacity ?? 0.24) * 100)}%`;
+
+    // Channel Point Redemptions
+    const cp = settings.channelPointRedemptions || {};
+    document.getElementById('cp-port').value = Number(cp.port) || 0;
+    const cpPoll = Math.max(500, Math.min(5000, Number(cp.pollIntervalMs) || 1000));
+    document.getElementById('cp-poll-interval').value = cpPoll;
+    document.getElementById('val-cp-poll').textContent = `${(cpPoll / 1000).toFixed(2).replace(/\.00$/, '.0')}s`;
+    document.getElementById('cp-enabled').checked = cp.enabled !== false;
+    document.getElementById('cp-label').value = cp.label || 'Channel Point Redemption';
+    document.getElementById('cp-color').value = cp.color || '#9146ff';
+    const cpDur = Number(cp.durationSeconds) || 0;
+    document.getElementById('cp-duration').value = cpDur;
+    document.getElementById('val-cp-duration').textContent = cpDur > 0 ? `${cpDur}s` : 'Inherit Alerts Window';
+    document.getElementById('cp-show-title').checked = cp.showRewardTitle !== false;
+    document.getElementById('cp-show-cost').checked = cp.showCost !== false;
+    document.getElementById('cp-show-input').checked = cp.showUserInput !== false;
+    document.getElementById('cp-play-sound').checked = cp.playSound !== false;
+    document.getElementById('cp-use-custom-sound').checked = Boolean(cp.useCustomSound);
+    document.getElementById('cp-sound-preset').value = cp.soundPreset || 'sparkle';
+    const cpVol = cp.soundVolume ?? 0.45;
+    document.getElementById('cp-sound-volume').value = cpVol;
+    document.getElementById('val-cp-sound-volume').textContent = `${Math.round(cpVol * 100)}%`;
+    document.getElementById('cp-audio-status').textContent = cp.soundCustomDataUrl
+      ? 'Custom audio file loaded'
+      : 'Using built-in preset';
+  }
+
+  function renderSillyRewardsStatus() {
+    const pill = document.getElementById('cp-status-pill');
+    const textEl = document.getElementById('cp-status-text');
+    const endpointEl = document.getElementById('cp-status-endpoint');
+    const modeEl = document.getElementById('cp-status-mode');
+    if (!pill || !textEl || !endpointEl || !modeEl) return;
+
+    const st = sillyRewardsStatus || {};
+    let stateClass = 'status-idle';
+    let modeText = 'Not Launched';
+    if (st.running && st.mode === 'all-redemptions') {
+      stateClass = 'status-connected';
+      modeText = st.broadcasterLogin
+        ? `All Redemptions (@${st.broadcasterLogin})`
+        : 'All Redemptions (/api/redemptions)';
+    } else if (st.running && st.mode === 'overlay-state-fallback') {
+      stateClass = 'status-reconnecting';
+      modeText = 'Fallback (/overlay/state — active effects only)';
+    }
+
+    pill.className = `status-pill ${stateClass}`;
+    textEl.textContent = st.message || 'Not Launched — Twitch Silly Rewards not detected';
+    endpointEl.textContent = st.url || `http://localhost:${st.port || 8765}`;
+    modeEl.textContent = modeText;
   }
 
   function renderRegularsList() {
@@ -959,6 +1028,68 @@
     document.getElementById('regular-username-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') addRegularFromForm();
     });
+
+    // Channel Point Redemptions controls
+    document.getElementById('btn-cp-refresh').addEventListener('click', async () => {
+      const next = await window.overlayAPI.refreshSillyRewards();
+      if (next) {
+        sillyRewardsStatus = next;
+        renderSillyRewardsStatus();
+      }
+    });
+    document.getElementById('btn-cp-test').addEventListener('click', () => {
+      window.overlayAPI.sendTestAlert('channel_points');
+    });
+    document.getElementById('btn-cp-open-repo').addEventListener('click', () => {
+      window.overlayAPI.openSillyRewardsRepo();
+    });
+
+    document.getElementById('cp-port').addEventListener('change', (e) => {
+      const parsed = Math.max(0, Math.min(65535, Math.round(Number(e.target.value) || 0)));
+      e.target.value = parsed;
+      patchSettings({ channelPointRedemptions: { port: parsed } });
+    });
+    bindValue('cp-poll-interval', 'input', (v) => ({ channelPointRedemptions: { pollIntervalMs: Number(v) } }));
+    bindCheckbox('cp-enabled', (v) => ({ channelPointRedemptions: { enabled: v } }));
+    bindValue('cp-label', 'change', (v) => ({ channelPointRedemptions: { label: v.trim() || 'Channel Point Redemption' } }));
+    bindValue('cp-color', 'change', (v) => ({ channelPointRedemptions: { color: v } }));
+    bindValue('cp-duration', 'input', (v) => ({ channelPointRedemptions: { durationSeconds: Number(v) } }));
+    bindCheckbox('cp-show-title', (v) => ({ channelPointRedemptions: { showRewardTitle: v } }));
+    bindCheckbox('cp-show-cost', (v) => ({ channelPointRedemptions: { showCost: v } }));
+    bindCheckbox('cp-show-input', (v) => ({ channelPointRedemptions: { showUserInput: v } }));
+    bindCheckbox('cp-play-sound', (v) => ({ channelPointRedemptions: { playSound: v } }));
+    bindCheckbox('cp-use-custom-sound', (v) => ({ channelPointRedemptions: { useCustomSound: v } }));
+    bindValue('cp-sound-preset', 'change', (v) => ({ channelPointRedemptions: { soundPreset: v } }));
+    bindValue('cp-sound-volume', 'input', (v) => ({ channelPointRedemptions: { soundVolume: Number(v) } }));
+
+    document.getElementById('cp-sound-file').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.size > 1536 * 1024) {
+        alert('Custom audio file must be under 1.5 MB.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        patchSettings({ channelPointRedemptions: { soundCustomDataUrl: String(reader.result || ''), useCustomSound: true } });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('btn-cp-clear-audio').addEventListener('click', () => {
+      document.getElementById('cp-sound-file').value = '';
+      patchSettings({ channelPointRedemptions: { soundCustomDataUrl: '' } });
+    });
+
+    document.getElementById('btn-cp-test-sound').addEventListener('click', () => {
+      const cp = settings.channelPointRedemptions || {};
+      const useDedicated = Boolean(cp.useCustomSound);
+      window.SoundEngine.playSound({
+        preset: useDedicated ? (cp.soundPreset || 'sparkle') : settings.sound.alertPreset,
+        customDataUrl: useDedicated ? (cp.soundCustomDataUrl || '') : settings.sound.alertCustomDataUrl,
+        volume: useDedicated ? (cp.soundVolume ?? 0.45) : settings.sound.alertVolume
+      });
+    });
   }
 
   async function init() {
@@ -969,12 +1100,13 @@
     }
     bindStaticControls();
 
-    const [loadedSettings, statusState, board, viewers, version] = await Promise.all([
+    const [loadedSettings, statusState, board, viewers, version, cpStatus] = await Promise.all([
       window.overlayAPI.getSettings(),
       window.overlayAPI.getConnectorStatus(),
       window.overlayAPI.getLeaderboard(),
       window.overlayAPI.getViewers(),
-      window.overlayAPI.getAppVersion()
+      window.overlayAPI.getAppVersion(),
+      window.overlayAPI.getSillyRewardsStatus()
     ]);
 
     if (version) {
@@ -985,6 +1117,7 @@
     connectorState = statusState || connectorState;
     leaderboard = board || [];
     viewerState = viewers || viewerState;
+    sillyRewardsStatus = cpStatus || sillyRewardsStatus;
 
     syncFormValues();
     renderPlatforms();
@@ -994,6 +1127,7 @@
     renderLogs();
     renderViewersReadout();
     renderRegularsList();
+    renderSillyRewardsStatus();
 
     window.overlayAPI.onSettingsChanged((next) => {
       const iconsChanged = JSON.stringify(next.icons) !== JSON.stringify(settings.icons);
@@ -1031,6 +1165,11 @@
     window.overlayAPI.onViewersChanged((nextViewers) => {
       viewerState = nextViewers || viewerState;
       renderViewersReadout();
+    });
+
+    window.overlayAPI.onSillyRewardsStatus((nextStatus) => {
+      sillyRewardsStatus = nextStatus || sillyRewardsStatus;
+      renderSillyRewardsStatus();
     });
   }
 

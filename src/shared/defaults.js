@@ -232,6 +232,22 @@ const DEFAULT_SETTINGS = {
     vipHighlightEnabled: false,
     vipHighlightColor: '#ec4899',
     vipHighlightOpacity: 0.24
+  },
+  channelPointRedemptions: {
+    enabled: true,
+    port: 0,
+    pollIntervalMs: 1000,
+    label: 'Channel Point Redemption',
+    color: '#9146ff',
+    showRewardTitle: true,
+    showCost: true,
+    showUserInput: true,
+    playSound: true,
+    useCustomSound: false,
+    soundPreset: 'sparkle',
+    soundCustomDataUrl: '',
+    soundVolume: 0.45,
+    durationSeconds: 0
   }
 };
 

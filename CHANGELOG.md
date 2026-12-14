@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.12] - 2026-12-13
+### Added
+- **Channel Point Redemptions (Twitch Silly Rewards Companion Integration)**: Added a dedicated **Channel Point Redemptions** tab in Settings that automatically detects whether [Twitch Silly Rewards](https://github.com/JustJade2007/twitchsillyrewards) is running locally (auto-reading `OverlayPort` from `%LOCALAPPDATA%\TwitchSillyRewards\config.json`, or using a manual port override).
+- **All-Redemptions Alerts & Configuration**: Polls `http://localhost:<port>/api/redemptions` (with automatic fallback to `/overlay/state` on Twitch Silly Rewards v0.1.9) and displays incoming Channel Point redemptions in the Alerts Overlay window, with per-alert configuration for enable toggle, badge label, accent color, display duration override, reward title / point cost / viewer input visibility, dedicated sound preset or custom audio, poll speed, and test trigger.
+
 ## [0.1.11] - 2026-12-10
 ### Added
 - **Just Jade Release Certification & Signing**: Added `jade-project.json` (`stream-chat-overlay`), `.github/workflows/jade-release-sign.yml`, and `scripts/sign-and-wrap.ps1` (`npm run sign`) to sign `StreamChatOverlay.exe` with Ed25519 (`jade-release.json` + `.sig`) and package a verified `dist\standalone\` bundle with `JadeUpdater.exe` (`autoUpdate: true`, `checkMode: preLaunch`, `verifyLocalExe: true`).
