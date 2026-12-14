@@ -23,6 +23,7 @@
         <button class="nav-btn" data-tab="icons">Icons &amp; Badges</button>
         <button class="nav-btn" data-tab="sound">Sound</button>
         <button class="nav-btn" data-tab="alerts">Alerts Window</button>
+        <button class="nav-btn" data-tab="channel-points">Channel Point Redemptions</button>
         <button class="nav-btn" data-tab="viewers">Viewer Count</button>
         <button class="nav-btn" data-tab="regulars">Regulars</button>
         <button class="nav-btn" data-tab="tts">TTS Bot</button>
@@ -343,6 +344,116 @@
         <div class="card" style="margin-top: 16px;">
           <h3>Event Types &amp; Test Triggers</h3>
           <div id="alert-events-list" class="alert-events-list"></div>
+        </div>
+      </section>
+
+      <!-- Channel Point Redemptions Tab -->
+      <section class="tab-panel" id="tab-channel-points">
+        <div class="panel-header">
+          <div>
+            <h1>Channel Point Redemptions</h1>
+            <p class="subtitle">Detects when Twitch Silly Rewards is launched and displays all Twitch Channel Point redemptions in the Alerts Window. All redemption data comes from Twitch Silly Rewards.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" id="btn-cp-refresh" class="btn btn-secondary">Check Again</button>
+            <button type="button" id="btn-cp-test" class="btn btn-primary">Test Alert</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="card">
+            <h3>Companion App Status</h3>
+            <div class="status-pill status-idle" id="cp-status-pill" style="margin-top: 0; margin-bottom: 14px;">
+              <span class="status-dot"></span>
+              <span id="cp-status-text">Checking Twitch Silly Rewards...</span>
+            </div>
+
+            <div class="field-row">
+              <span>Companion App</span>
+              <button type="button" id="btn-cp-open-repo" class="btn btn-ghost btn-sm">Twitch Silly Rewards (GitHub)</button>
+            </div>
+            <div class="field-row">
+              <span>Detected Endpoint</span>
+              <strong id="cp-status-endpoint">http://localhost:8765</strong>
+            </div>
+            <div class="field-row">
+              <span>Feed Mode</span>
+              <strong id="cp-status-mode">Not Launched</strong>
+            </div>
+
+            <div class="field-col" style="margin-top: 12px;">
+              <label for="cp-port">Local Port Override (0 = Auto-Detect)</label>
+              <input type="number" id="cp-port" class="input" min="0" max="65535" placeholder="Auto (8765)" />
+              <span class="help-text">Leave at 0 to automatically read OverlayPort from Twitch Silly Rewards' local config (defaults to 8765).</span>
+            </div>
+
+            <div class="field-col">
+              <label for="cp-poll-interval">Poll Speed: <strong id="val-cp-poll">1.0s</strong></label>
+              <input type="range" id="cp-poll-interval" min="500" max="5000" step="250" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Redemption Alert Settings</h3>
+            <div class="field-row">
+              <label>Show Redemptions in Alerts Window</label>
+              <input type="checkbox" id="cp-enabled" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="cp-label">Alert Badge Label</label>
+              <input type="text" id="cp-label" class="input" placeholder="Channel Point Redemption" />
+            </div>
+            <div class="field-row">
+              <label for="cp-color">Accent Color</label>
+              <input type="color" id="cp-color" class="color-picker" />
+            </div>
+            <div class="field-col">
+              <label for="cp-duration">Display Duration: <strong id="val-cp-duration">Inherit Alerts Window</strong></label>
+              <input type="range" id="cp-duration" min="0" max="20" step="1" />
+              <span class="help-text">0 uses the Alerts Window Display Duration; 2–20s overrides it for Channel Point Redemptions.</span>
+            </div>
+            <div class="field-row">
+              <label>Show Reward Title</label>
+              <input type="checkbox" id="cp-show-title" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Show Point Cost</label>
+              <input type="checkbox" id="cp-show-cost" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Show Viewer Input / Message</label>
+              <input type="checkbox" id="cp-show-input" class="toggle" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Redemption Sound</h3>
+            <div class="field-row">
+              <label>Play Sound on Redemption</label>
+              <input type="checkbox" id="cp-play-sound" class="toggle" />
+            </div>
+            <div class="field-row">
+              <label>Use Dedicated Redemption Sound</label>
+              <input type="checkbox" id="cp-use-custom-sound" class="toggle" />
+            </div>
+            <div class="field-col">
+              <label for="cp-sound-preset">Built-in Redemption Preset</label>
+              <select id="cp-sound-preset" class="input"></select>
+            </div>
+            <div class="field-col">
+              <label for="cp-sound-volume">Volume: <strong id="val-cp-sound-volume">45%</strong></label>
+              <input type="range" id="cp-sound-volume" min="0" max="1" step="0.05" />
+            </div>
+            <div class="field-col">
+              <label>Custom Audio File (optional, MP3/WAV/OGG)</label>
+              <div class="file-row">
+                <input type="file" id="cp-sound-file" accept="audio/*" />
+                <button type="button" id="btn-cp-clear-audio" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
+              <span class="help-text" id="cp-audio-status">Using built-in preset</span>
+            </div>
+            <button type="button" id="btn-cp-test-sound" class="btn btn-secondary">Test Redemption Sound</button>
+          </div>
         </div>
       </section>
 
