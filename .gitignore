@@ -3,6 +3,7 @@ node_modules/
 dist/
 out/
 build/
+release-out/
 
 # Logs & runtime artifacts
 *.log

@@ -64,13 +64,18 @@ jobs:
           & .\.jade-tools\JadeAdmin.exe @signArgs
           & .\.jade-tools\JadeAdmin.exe release verify --manifest ".jade-release/jade-release.json" --exe $env:EXE_PATH
 
+      - name: Stage Windows release artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
+          Copy-Item -Path $env:EXE_PATH -Destination "release-out/" -Force
+          Copy-Item -Path ".jade-release/*" -Destination "release-out/" -Force
+          Get-ChildItem "release-out"
+
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: |
-            ${{ env.EXE_PATH }}
-            .jade-release/*
+          path: release-out/
 
   build-linux:
     runs-on: ubuntu-latest
@@ -91,13 +96,17 @@ jobs:
           npm test
           npm run build:linux
 
+      - name: Stage Linux release artifacts
+        run: |
+          mkdir -p release-out
+          cp -f dist/StreamChatOverlay.AppImage dist/StreamChatOverlay.deb release-out/
+          ls -la release-out
+
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-release
-          path: |
-            dist/StreamChatOverlay.AppImage
-            dist/StreamChatOverlay.deb
+          path: release-out/
 
   publish:
     needs: [build-windows, build-linux]
@@ -109,6 +118,9 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: List staged release assets
+        run: ls -la release-assets
 
       - name: Upload release assets and signed receipt to GitHub Release
         uses: softprops/action-gh-release@v2
