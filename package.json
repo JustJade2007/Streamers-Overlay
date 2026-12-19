@@ -8,9 +8,9 @@
     "start": "electron .",
     "test": "node test/run-tests.js",
     "generate-icons": "node scripts/generate-icons.js",
-    "build": "electron-builder --win portable",
-    "build:win": "electron-builder --win portable",
-    "build:linux": "electron-builder --linux AppImage deb",
+    "build": "electron-builder --win portable --publish never",
+    "build:win": "electron-builder --win portable --publish never",
+    "build:linux": "electron-builder --linux AppImage deb --publish never",
     "sign": "powershell -ExecutionPolicy Bypass -File scripts/sign-and-wrap.ps1"
   },
   "keywords": [
@@ -35,6 +35,7 @@
   "build": {
     "appId": "com.streamchatoverlay.app",
     "productName": "StreamChatOverlay",
+    "publish": null,
     "directories": {
       "output": "dist"
     },
