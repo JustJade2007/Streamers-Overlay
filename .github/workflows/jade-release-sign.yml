@@ -119,8 +119,14 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: List staged release assets
-        run: ls -la release-assets
+      - name: Verify staged release assets
+        run: |
+          ls -la release-assets
+          test -s release-assets/StreamChatOverlay.exe
+          test -s release-assets/StreamChatOverlay.AppImage
+          test -s release-assets/StreamChatOverlay.deb
+          test -s release-assets/jade-release.json
+          test -s release-assets/jade-release.json.sig
 
       - name: Upload release assets and signed receipt to GitHub Release
         uses: softprops/action-gh-release@v2

@@ -173,6 +173,9 @@ jobs:
         run: |
           ls -la release-assets
           test -s release-assets/release-notes.md
+          test -s release-assets/StreamChatOverlay.exe
+          test -s release-assets/StreamChatOverlay.AppImage
+          test -s release-assets/StreamChatOverlay.deb
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
