@@ -37,6 +37,9 @@ const {
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+}
 
 let hasInstanceLock = app.requestSingleInstanceLock({ version: app.getVersion() });
 
@@ -136,7 +139,11 @@ function applyOverlayWindowState(win, overlayConfig) {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
   if (overlayConfig.locked) {
-    win.setIgnoreMouseEvents(true, { forward: true });
+    if (process.platform === 'linux') {
+      win.setIgnoreMouseEvents(true);
+    } else {
+      win.setIgnoreMouseEvents(true, { forward: true });
+    }
     if (win.isFocused()) win.blur();
   } else {
     win.setIgnoreMouseEvents(false);
@@ -233,9 +240,12 @@ function createSettingsWindow() {
   settingsWindow.loadFile(path.join(__dirname, '..', 'renderer', 'settings', 'index.html'));
 
   settingsWindow.on('close', (event) => {
-    if (!isQuitting) {
+    if (!isQuitting && tray) {
       event.preventDefault();
       settingsWindow.hide();
+    } else if (!tray) {
+      isQuitting = true;
+      app.quit();
     }
   });
 
@@ -468,11 +478,19 @@ function rebuildTrayMenu() {
 }
 
 function setupTray() {
-  const icon = getAppIcon() || nativeImage.createEmpty();
-  tray = new Tray(icon);
-  tray.setToolTip('Stream Chat Overlay');
-  tray.on('double-click', () => createSettingsWindow());
-  rebuildTrayMenu();
+  try {
+    const icon = getAppIcon() || nativeImage.createEmpty();
+    tray = new Tray(icon);
+    tray.setToolTip('Stream Chat Overlay');
+    if (process.platform === 'linux') {
+      tray.on('click', () => createSettingsWindow());
+    }
+    tray.on('double-click', () => createSettingsWindow());
+    rebuildTrayMenu();
+  } catch (err) {
+    tray = null;
+    console.warn('System tray unavailable:', err.message);
+  }
 }
 
 function getTargetWindowAndKey(target) {
@@ -707,6 +725,10 @@ function createUpdateProgressWindow(currentVersion, targetVersion) {
 }
 
 async function applyVerifiedUpdate(ctx, latestRelease) {
+  if (process.platform !== 'win32') {
+    throw new Error('In-app self-update is only supported on Windows.');
+  }
+
   if (ctx.hasJadeUpdater && ctx.hasWrappedManifest) {
     spawnWrappedJadeUpdater(ctx);
     isQuitting = true;

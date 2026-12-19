@@ -1,13 +1,16 @@
 {
   "name": "stream-chat-overlay",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Keyless multi-platform stream chat and alerts desktop overlay for Twitch, Kick, YouTube, and TikTok",
+  "homepage": "https://github.com/JustJade2007/Streamers-Overlay",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node test/run-tests.js",
     "generate-icons": "node scripts/generate-icons.js",
     "build": "electron-builder --win portable",
+    "build:win": "electron-builder --win portable",
+    "build:linux": "electron-builder --linux AppImage deb",
     "sign": "powershell -ExecutionPolicy Bypass -File scripts/sign-and-wrap.ps1"
   },
   "keywords": [
@@ -57,6 +60,31 @@
     },
     "portable": {
       "artifactName": "StreamChatOverlay.exe"
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "maintainer": "JustJade2007 <noreply@justjade.cc>",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "appImage": {
+      "artifactName": "StreamChatOverlay.AppImage"
+    },
+    "deb": {
+      "artifactName": "StreamChatOverlay.deb"
     }
   }
 }

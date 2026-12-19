@@ -945,7 +945,7 @@ test('jadeUpdater detectPortableContext and syncLauncherInstalledRecord work in 
     const ctxNoWrap = detectPortableContext({
       PORTABLE_EXECUTABLE_FILE: exePath,
       PORTABLE_EXECUTABLE_DIR: appDir
-    });
+    }, undefined, 'win32');
     assert.strictEqual(ctxNoWrap.isPortable, true);
     assert.strictEqual(ctxNoWrap.hasJadeUpdater, false);
     assert.strictEqual(ctxNoWrap.hasWrappedManifest, false);
@@ -956,7 +956,7 @@ test('jadeUpdater detectPortableContext and syncLauncherInstalledRecord work in 
     const ctxWrapped = detectPortableContext({
       PORTABLE_EXECUTABLE_FILE: exePath,
       PORTABLE_EXECUTABLE_DIR: appDir
-    });
+    }, undefined, 'win32');
     assert.strictEqual(ctxWrapped.hasJadeUpdater, true);
     assert.strictEqual(ctxWrapped.hasWrappedManifest, true);
 
@@ -1194,6 +1194,44 @@ testAsync('SillyRewardsConnector falls back to /overlay/state on v0.1.9 when /ap
     assert.strictEqual(alerts.length, 2);
   } finally {
     fs.rmSync(tmpLocal, { recursive: true, force: true });
+  }
+});
+
+test('detectPortableContext handles Linux AppImage vs plain Linux execution', () => {
+  const ctxPlain = detectPortableContext({}, '/usr/bin/stream-chat-overlay', 'linux');
+  assert.strictEqual(ctxPlain.isPortable, false);
+  assert.strictEqual(ctxPlain.isAppImage, false);
+  assert.strictEqual(ctxPlain.hasJadeUpdater, false);
+  assert.strictEqual(ctxPlain.hasWrappedManifest, false);
+
+  const appImagePath = path.join(os.tmpdir(), 'StreamChatOverlay.AppImage');
+  const ctxAppImage = detectPortableContext({ APPIMAGE: appImagePath }, '/tmp/.mount_Stream/stream-chat-overlay', 'linux');
+  assert.strictEqual(ctxAppImage.isPortable, false);
+  assert.strictEqual(ctxAppImage.isAppImage, true);
+  assert.strictEqual(ctxAppImage.exePath, path.resolve(appImagePath));
+  assert.strictEqual(ctxAppImage.hasJadeUpdater, false);
+  assert.strictEqual(ctxAppImage.hasWrappedManifest, false);
+});
+
+test('readSillyRewardsPort reads XDG_CONFIG_HOME on Linux and falls back to 8765', () => {
+  const tmpXdg = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-linux-xdg-'));
+  const prevXdgConfig = process.env.XDG_CONFIG_HOME;
+  const prevXdgData = process.env.XDG_DATA_HOME;
+  try {
+    process.env.XDG_CONFIG_HOME = tmpXdg;
+    process.env.XDG_DATA_HOME = tmpXdg;
+    assert.strictEqual(readSillyRewardsPort(undefined, 'linux'), 8765);
+
+    const cfgDir = path.join(tmpXdg, 'TwitchSillyRewards');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ OverlayPort: 9123 }), 'utf8');
+    assert.strictEqual(readSillyRewardsPort(undefined, 'linux'), 9123);
+  } finally {
+    if (prevXdgConfig === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdgConfig;
+    if (prevXdgData === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = prevXdgData;
+    fs.rmSync(tmpXdg, { recursive: true, force: true });
   }
 });
 

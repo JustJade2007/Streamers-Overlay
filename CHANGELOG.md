@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.13] - 2026-12-18
+### Added
+- **Linux Support & Packaging**: Ported the desktop app to run on Linux with `enable-transparent-visuals`, Linux-compatible click-through lock handling, graceful fallback when a system tray is unavailable, single-click tray support, and XDG config/data directory lookup (`$XDG_CONFIG_HOME` / `$XDG_DATA_HOME`) for Twitch Silly Rewards.
+- **Linux Builds & Launcher**: Added `npm run build:linux` (`electron-builder --linux AppImage deb`) producing `StreamChatOverlay.AppImage` and `StreamChatOverlay.deb`, plus `Launch-StreamChatOverlay.sh`.
+- **Multi-Platform Release Workflows**: Updated `.github/workflows/release.yml` and `.github/workflows/jade-release-sign.yml` to build and publish Linux (`StreamChatOverlay.AppImage` and `StreamChatOverlay.deb`) alongside the Windows portable EXE.
+
+### Changed
+- Guarded Windows-only `JadeUpdater.exe` / PowerShell self-update paths in `src/main/jadeUpdater.js` and `src/main/main.js`; manual update checks on Linux verify Ed25519-signed GitHub releases and open the release page in the browser.
+- Renamed the TTS voice label in Settings from `Windows Voice` to `System Voice`.
+
 ## [0.1.12] - 2026-12-13
 ### Added
 - **Channel Point Redemptions (Twitch Silly Rewards Companion Integration)**: Added a dedicated **Channel Point Redemptions** tab in Settings that automatically detects whether [Twitch Silly Rewards](https://github.com/JustJade2007/twitchsillyrewards) is running locally (auto-reading `OverlayPort` from `%LOCALAPPDATA%\TwitchSillyRewards\config.json`, or using a manual port override).

@@ -20,12 +20,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  build-windows:
     runs-on: windows-latest
 
     defaults:
       run:
         shell: pwsh
+
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      title: ${{ steps.meta.outputs.title }}
 
     env:
       APP_ID: "stream-chat-overlay"
@@ -103,16 +108,67 @@ jobs:
 
           "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          if-no-files-found: ignore
+          path: |
+            ${{ env.EXE_PATH }}
+            .release-notes.md
+            .jade-release/jade-release.json
+            .jade-release/jade-release.json.sig
+
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies, test, and build Linux AppImage and .deb
+        run: |
+          npm ci
+          npm test
+          npm run build:linux
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: |
+            dist/StreamChatOverlay.AppImage
+            dist/StreamChatOverlay.deb
+
+  publish:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ needs.build-windows.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.meta.outputs.title }}
-          body_path: .release-notes.md
+          name: ${{ needs.build-windows.outputs.title }}
+          body_path: release-assets/.release-notes.md
           make_latest: true
           fail_on_unmatched_files: false
           files: |
-            ${{ env.EXE_PATH }}
-            .jade-release/jade-release.json
-            .jade-release/jade-release.json.sig
+            release-assets/StreamChatOverlay.exe
+            release-assets/StreamChatOverlay.AppImage
+            release-assets/StreamChatOverlay.deb
+            release-assets/jade-release.json
+            release-assets/jade-release.json.sig

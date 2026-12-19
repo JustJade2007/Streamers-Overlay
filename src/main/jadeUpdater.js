@@ -437,28 +437,39 @@ async function checkForVerifiedUpdate({
 }
 
 /**
- * Detects whether the app is running as a Windows portable EXE and whether JadeUpdater sidecar files exist.
+ * Detects whether the app is running as a Windows portable EXE (and whether JadeUpdater sidecar files exist)
+ * or as a Linux AppImage.
  */
-function detectPortableContext(env = process.env, execPath = process.execPath) {
-  const portableFile = typeof env.PORTABLE_EXECUTABLE_FILE === 'string' && env.PORTABLE_EXECUTABLE_FILE.trim()
+function detectPortableContext(env = process.env, execPath = process.execPath, platform = process.platform) {
+  const isWin = platform === 'win32';
+  const isLinux = platform === 'linux';
+
+  const portableFile = isWin && typeof env.PORTABLE_EXECUTABLE_FILE === 'string' && env.PORTABLE_EXECUTABLE_FILE.trim()
     ? path.resolve(env.PORTABLE_EXECUTABLE_FILE.trim())
     : '';
-  const portableDir = typeof env.PORTABLE_EXECUTABLE_DIR === 'string' && env.PORTABLE_EXECUTABLE_DIR.trim()
+  const portableDir = isWin && typeof env.PORTABLE_EXECUTABLE_DIR === 'string' && env.PORTABLE_EXECUTABLE_DIR.trim()
     ? path.resolve(env.PORTABLE_EXECUTABLE_DIR.trim())
     : '';
+  const appImagePath = isLinux && typeof env.APPIMAGE === 'string' && env.APPIMAGE.trim()
+    ? path.resolve(env.APPIMAGE.trim())
+    : '';
 
-  const isPortable = Boolean(portableFile);
-  const exePath = portableFile || (execPath ? path.resolve(execPath) : '');
+  const isPortable = isWin && Boolean(portableFile);
+  const isAppImage = isLinux && Boolean(appImagePath);
+  const exePath = portableFile || appImagePath || (execPath ? path.resolve(execPath) : '');
   const appDir = portableDir || (portableFile ? path.dirname(portableFile) : (exePath ? path.dirname(exePath) : process.cwd()));
 
   const updaterExePath = path.join(appDir, UPDATER_EXE_NAME);
-  const hasJadeUpdater = fs.existsSync(updaterExePath);
+  const hasJadeUpdater = isWin && fs.existsSync(updaterExePath);
   const hasWrappedManifest =
+    isWin &&
     fs.existsSync(path.join(appDir, APP_MANIFEST_FILE)) &&
     fs.existsSync(path.join(appDir, APP_MANIFEST_SIG_FILE));
 
   return {
     isPortable,
+    isAppImage,
+    appImagePath,
     exePath,
     appDir,
     updaterExePath,
@@ -614,6 +625,9 @@ function syncLauncherInstalledRecord({
  * Spawns the wrapped JadeUpdater.exe sidecar detached in the app directory.
  */
 function spawnWrappedJadeUpdater(ctx, extraArgs = []) {
+  if (process.platform !== 'win32') {
+    throw new Error('JadeUpdater.exe is only supported on Windows.');
+  }
   const child = spawn(ctx.updaterExePath, extraArgs, {
     cwd: ctx.appDir,
     detached: true,
@@ -636,6 +650,9 @@ function spawnPowerShellDeferredSwap({
   waitPid = process.pid,
   updateReceipts = false
 }) {
+  if (process.platform !== 'win32') {
+    throw new Error('PowerShell deferred swap is only supported on Windows.');
+  }
   const swapId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const swapDir = path.join(os.tmpdir(), 'JadeSwap', swapId);
   fs.mkdirSync(swapDir, { recursive: true });

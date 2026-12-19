@@ -14,18 +14,32 @@ function isValidPort(value) {
 }
 
 /**
- * Reads Twitch Silly Rewards' OverlayPort from %LOCALAPPDATA%\TwitchSillyRewards\config.json.
+ * Reads Twitch Silly Rewards' OverlayPort from the platform's config directory
+ * (%LOCALAPPDATA%\TwitchSillyRewards\config.json on Windows, or XDG config/data dirs on Linux/macOS).
  * Falls back to 8765 when missing or invalid.
  */
-function readSillyRewardsPort(localAppDataDir) {
+function readSillyRewardsPort(localAppDataDir, platform = process.platform) {
   try {
-    const baseDir = localAppDataDir || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const configPath = path.join(baseDir, 'TwitchSillyRewards', 'config.json');
-    if (!fs.existsSync(configPath)) return DEFAULT_PORT;
-    const raw = fs.readFileSync(configPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && isValidPort(parsed.OverlayPort)) {
-      return Number(parsed.OverlayPort);
+    const candidates = [];
+    if (localAppDataDir) {
+      candidates.push(path.join(localAppDataDir, 'TwitchSillyRewards', 'config.json'));
+    } else if (platform === 'win32') {
+      const baseDir = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      candidates.push(path.join(baseDir, 'TwitchSillyRewards', 'config.json'));
+    } else {
+      const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+      const xdgData = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+      candidates.push(path.join(xdgConfig, 'TwitchSillyRewards', 'config.json'));
+      candidates.push(path.join(xdgData, 'TwitchSillyRewards', 'config.json'));
+    }
+
+    for (const configPath of candidates) {
+      if (!fs.existsSync(configPath)) continue;
+      const raw = fs.readFileSync(configPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && isValidPort(parsed.OverlayPort)) {
+        return Number(parsed.OverlayPort);
+      }
     }
   } catch (_) {}
   return DEFAULT_PORT;
